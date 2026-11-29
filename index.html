@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="style.css?v=eb935f3c9f">
+  <link rel="stylesheet" href="style.css?v=6955dccbe0">
 </head>
 <body>
   <!-- Opening screen: a pixel bar fills in, then the whole thing fades away by itself (CSS only). -->
@@ -100,7 +100,7 @@
     <section id="stat-strip" class="stat-strip" data-i18n-aria="stats.label" aria-label="This week at a glance">
       <div class="stat-card"><span class="stat-label" data-i18n="stats.workouts">Workouts this week</span><strong id="stat-workouts" class="stat-figure">0</strong><span id="stat-workouts-sub" class="stat-sub"></span></div>
       <div class="stat-card"><span class="stat-label" data-i18n="stats.sets">Sets this week</span><strong id="stat-sets" class="stat-figure">0</strong><span id="stat-sets-sub" class="stat-sub"></span></div>
-      <div class="stat-card"><span class="stat-label" data-i18n="stats.streak">Week streak</span><strong id="stat-streak" class="stat-figure">0</strong><span class="stat-sub" data-i18n="stats.streakSub">Weeks in a row with a workout</span></div>
+      <div class="stat-card"><span class="stat-label" data-i18n="stats.streak">Week streak</span><strong id="stat-streak" class="stat-figure">0</strong><span id="stat-streak-sub" class="stat-sub"></span></div>
       <div class="stat-card"><span class="stat-label" data-i18n="progress.bodyweightHeading">Bodyweight</span><strong id="stat-body" class="stat-figure">—</strong><span id="stat-body-sub" class="stat-sub"></span></div>
     </section>
 
@@ -129,6 +129,7 @@
         <label for="date" class="sr-only" data-i18n="log.date">Date</label>
         <input id="date" form="log-form" type="date" required>
       </div>
+      <p id="goal-line" class="hint goal-line hidden"></p>
       <div id="routine-start">
         <label for="routine-select" data-i18n="routine.start">Start a routine</label>
         <select id="routine-select"></select>
@@ -258,6 +259,11 @@
         <label class="check"><input id="rest-auto" type="checkbox"> <span data-i18n="rest.auto">Start automatically after each set</span></label>
         <label class="check"><input id="rest-sound" type="checkbox"> <span data-i18n="rest.sound">Beep and vibrate when rest is over</span></label>
         <p id="rest-error" class="error" role="alert"></p>
+
+        <h3 data-i18n="goal.heading">Weekly workout goal</h3>
+        <p class="hint" data-i18n="goal.hint">How many days a week you want to train. The Workouts card then shows how many are left, and the week streak counts weeks you reached the goal.</p>
+        <label for="weekly-goal" data-i18n="goal.label">Workouts per week</label>
+        <select id="weekly-goal"></select>
 
         <h3 data-i18n="progression.heading">Weight suggestions</h3>
         <p class="hint" data-i18n="progression.hint">Suggestions go up once every set at your heaviest weight reaches the rep goal. Each muscle group has its own jump, because some groups can add weight faster than others.</p>
@@ -775,17 +781,17 @@
     </div>
   </div>
 
-  <script src="i18n.js?v=eb935f3c9f"></script>
-  <script src="lang-en.js?v=eb935f3c9f"></script>
-  <script src="lang-es.js?v=eb935f3c9f"></script>
-  <script src="lang-zh.js?v=eb935f3c9f"></script>
-  <script src="lang-hi.js?v=eb935f3c9f"></script>
-  <script src="lang-ar.js?v=eb935f3c9f"></script>
-  <script src="lang-fr.js?v=eb935f3c9f"></script>
-  <script src="lang-pt.js?v=eb935f3c9f"></script>
-  <script src="lang-ru.js?v=eb935f3c9f"></script>
-  <script src="strength-data.js?v=eb935f3c9f"></script>
-  <script src="logic.js?v=eb935f3c9f"></script>
-  <script src="app.js?v=eb935f3c9f"></script>
+  <script src="i18n.js?v=6955dccbe0"></script>
+  <script src="lang-en.js?v=6955dccbe0"></script>
+  <script src="lang-es.js?v=6955dccbe0"></script>
+  <script src="lang-zh.js?v=6955dccbe0"></script>
+  <script src="lang-hi.js?v=6955dccbe0"></script>
+  <script src="lang-ar.js?v=6955dccbe0"></script>
+  <script src="lang-fr.js?v=6955dccbe0"></script>
+  <script src="lang-pt.js?v=6955dccbe0"></script>
+  <script src="lang-ru.js?v=6955dccbe0"></script>
+  <script src="strength-data.js?v=6955dccbe0"></script>
+  <script src="logic.js?v=6955dccbe0"></script>
+  <script src="app.js?v=6955dccbe0"></script>
 </body>
 </html>

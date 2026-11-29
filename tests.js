@@ -309,6 +309,36 @@ test("a muscle group is marked low when it was trained before this week but ende
   assertEqual(Logic.lowVolumeGroups([]), []);
 });
 
+test("with a weekly goal the streak counts weeks that reached it, and the current week does not break it until it ends", () => {
+  // Weeks start on Monday (1). Today is Wednesday 14 Oct: this week has 2 workout days, last week 3, the week before 2.
+  const days = new Set(["2026-10-12", "2026-10-13", "2026-10-05", "2026-10-06", "2026-10-07", "2026-09-28", "2026-09-29"]);
+  const streak = (goal) => Logic.currentWeeklyStreak(days, "2026-10-14", 1, goal);
+  assertEqual(streak(1), 3, "any workout:");
+  assertEqual(streak(2), 3, "this week has reached 2:");
+  assertEqual(streak(3), 1, "this week has not reached 3 yet, which does not break it; last week did, the week before did not:");
+  assertEqual(streak(4), 0, "no week reached 4:");
+  assertEqual(Logic.currentWeeklyStreak(days, "2026-10-14", 1), streak(1), "no goal means any workout:");
+  assertEqual(Logic.currentWeeklyStreak(new Set(["2026-10-20"]), "2026-10-14", 1, 1), 0, "a day after today counts for nothing:");
+});
+
+test("the stat strip's streak ignores days with only warm-up sets, and follows the goal", () => {
+  const entries = [
+    { id: "1", date: "2026-10-12", exercise: "Squat", weight: 45, reps: 10, warmup: true },
+    { id: "2", date: "2026-10-13", exercise: "Squat", weight: 200, reps: 5 },
+    { id: "3", date: "2026-10-06", exercise: "Squat", weight: 195, reps: 5 },
+  ];
+  const week = (goal) => Logic.weekAtAGlance(entries, "2026-10-14", 1, goal);
+  assertEqual(week(null).workouts, 1, "the warm-up-only day is not a workout:");
+  assertEqual(week(null).streak, 2, "this week and last week each had a real workout:");
+  assertEqual(week(2).streak, 0, "neither week reached 2 workout days:");
+});
+
+test("a weekly goal is a whole number from 1 to 7, and anything else is dropped from saved data", () => {
+  for (const good of [1, 4, 7]) assertEqual(Logic.validateWeeklyGoal(good), "", `${good} is fine:`);
+  for (const bad of [0, 8, -1, 2.5, NaN]) assertEqual(Logic.validateWeeklyGoal(bad) !== "", true, `${bad} is refused:`);
+  assertEqual([3, 8, "3", null, undefined, 2.5].map(Logic.sanitizeWeeklyGoal), [3, null, null, null, null, null], "saved values:");
+});
+
 // ---------- Saved data and helpers ----------
 
 test("old '3 sets of 8' entries are split into separate sets", () => {
@@ -2617,6 +2647,67 @@ test("with nothing under the band last week, or only this week's sets, nothing i
     doc.querySelector('#progress-home .dash-card[data-panel="volume"]').click();
     if (doc.querySelector("#volume-groups .volume-flag")) throw new Error("a first week should not be judged");
     if (isShown(doc.getElementById("volume-low-hint"))) throw new Error("no marks, so no explanation");
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("a weekly goal is set in the Workout settings, shows on the Workouts card as progress towards it, and can be removed", async () => {
+  const data = screenTestData();
+  data.entries = setsOn(daysAgo(0), "Bench Press", 3, "today");
+  const app = await openApp({ data });
+  try {
+    const doc = app.doc;
+    const byId = (id) => doc.getElementById(id);
+    const card = () => [byId("stat-workouts").innerText.trim(), byId("stat-workouts-sub").innerText.trim(), byId("stat-streak-sub").innerText.trim()];
+    if (!/^1$/.test(card()[0]) || !/last week/i.test(card()[1])) throw new Error(`with no goal the card reads ${card()}`);
+    assertEqual(card()[2], "Weeks in a row with a workout", "the streak without a goal:");
+
+    doc.querySelector('#log-home .dash-card[data-panel="workoutsettings"]').click();
+    const select = byId("weekly-goal");
+    assertEqual(select.value, "", "no goal to begin with:");
+    assertEqual([...select.options].map((option) => option.text), ["No goal", "1", "2", "3", "4", "5", "6", "7"], "the choices:");
+    select.value = "3";
+    fireEvent(select, "change");
+    assertEqual(savedData(app).weeklyGoal, 3, "saved:");
+    assertEqual(card(), ["1/3", "2 to go", "Weeks in a row you hit your goal"], "the card with a goal of 3:");
+    // On a phone the stat strip is not drawn, so a line under the Log heading says how the week is going.
+    assertEqual(byId("goal-line").innerText.trim(), "Weekly goal: 1 of 3 this week", "the phone line:");
+    if (!byId("toast").innerText.includes("3")) throw new Error(`the message reads "${byId("toast").innerText}"`);
+
+    select.value = "1";
+    fireEvent(select, "change");
+    assertEqual(card().slice(0, 2), ["1/1", "Goal reached"], "a goal of 1 is already reached:");
+    assertEqual(byId("goal-line").innerText.trim(), "Weekly goal: 1 of 1 this week ✓", "the phone line once reached:");
+    // Still counted as a streak week, since today's workout reached the goal.
+    assertEqual(byId("stat-streak").innerText.trim(), "1", "the streak:");
+
+    select.value = "";
+    fireEvent(select, "change");
+    assertEqual(savedData(app).weeklyGoal, null, "removed:");
+    if (isShown(byId("goal-line"))) throw new Error("with no goal there is nothing to say on the Log tab");
+    if (!/^1$/.test(card()[0]) || !/last week/i.test(card()[1])) throw new Error(`after removing it the card reads ${card()}`);
+    if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("the set that reaches the weekly goal says so, once", async () => {
+  const data = screenTestData();
+  // Only a workout well before this week, so today is the week's first workout day.
+  data.entries = setsOn(daysAgo(10), "Bench Press", 3, "old");
+  data.weeklyGoal = 1;
+  const app = await openApp({ data });
+  try {
+    const doc = app.doc;
+    logSetInApp(app, "Bench Press", 100, 8);
+    if (!doc.getElementById("toast").innerText.includes("Weekly goal reached")) throw new Error(`the message reads "${doc.getElementById("toast").innerText}"`);
+    assertEqual(doc.getElementById("stat-workouts").innerText.trim(), "1/1", "the card:");
+    // A second set the same day does not announce it again.
+    logSetInApp(app, "Bench Press", 100, 8);
+    if (doc.getElementById("toast").innerText.includes("Weekly goal reached")) throw new Error("the goal was announced twice");
+    if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
   } finally {
     closeApp(app);
   }

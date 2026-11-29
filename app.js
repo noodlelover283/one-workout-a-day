@@ -32,6 +32,7 @@ function loadState() {
     barbellExercises: {},
     routineSwaps: {},
     program: null,
+    weeklyGoal: null,
     customMeasurements: [],
     measurements: [],
     meals: [],
@@ -64,6 +65,7 @@ function normalizeState(saved) {
   loaded.barbellExercises = Logic.sanitizeBarbellExercises(saved.barbellExercises);
   loaded.routineSwaps = Logic.sanitizeRoutineSwaps(saved.routineSwaps);
   loaded.program = Logic.sanitizeProgram(saved.program);
+  loaded.weeklyGoal = Logic.sanitizeWeeklyGoal(saved.weeklyGoal);
   loaded.customMeasurements = Logic.sanitizeCustomMeasurements(saved.customMeasurements);
   loaded.measurements = Logic.sanitizeMeasurements(saved.measurements, loaded.customMeasurements);
   loaded.meals = Logic.sanitizeMeals(saved.meals);
@@ -207,9 +209,17 @@ function showTab(name) {
 
 // The row of big numbers above the workout tabs on a computer (hidden on a phone by the stylesheet).
 function renderStatStrip() {
-  const week = Logic.weekAtAGlance(state.entries, today(), weekStartDay());
-  $("stat-workouts").textContent = String(week.workouts);
-  $("stat-workouts-sub").textContent = t("stats.lastWeek", { n: week.workoutsLastWeek });
+  const goal = state.weeklyGoal;
+  const week = Logic.weekAtAGlance(state.entries, today(), weekStartDay(), goal);
+  // With a goal, the Workouts card counts towards it, and the streak counts the weeks it was reached.
+  $("stat-workouts").textContent = goal ? `${week.workouts}/${goal}` : String(week.workouts);
+  $("stat-workouts-sub").textContent = goal
+    ? t(week.workouts >= goal ? "stats.goalReached" : "stats.toGo", { n: goal - week.workouts })
+    : t("stats.lastWeek", { n: week.workoutsLastWeek });
+  $("stat-streak-sub").textContent = t(goal ? "stats.streakGoalSub" : "stats.streakSub");
+  // The stat strip is for the computer layout; on a phone this line under the heading says how the week is going.
+  $("goal-line").classList.toggle("hidden", !goal);
+  if (goal) $("goal-line").textContent = t("goal.line", { done: week.workouts, goal }) + (week.workouts >= goal ? " ✓" : "");
   $("stat-sets").textContent = String(week.sets);
   $("stat-sets-sub").textContent = t("stats.lastWeek", { n: week.setsLastWeek });
   $("stat-streak").textContent = String(week.streak);
@@ -455,10 +465,13 @@ function newEntryId() {
 function addSet(date, exercise, weight, reps) {
   const previousBest = Logic.bestWeight(workingEntries(), exercise);
   const id = newEntryId();
+  const daysBefore = state.weeklyGoal ? Logic.weekAtAGlance(state.entries, date, weekStartDay()).workouts : 0;
   // A set in a deload week is marked, so the week after is worked out from the last normal week.
   state.entries.push({ id, date, exercise, weight, reps, ...(inProgramDeload(exercise, date) ? { deload: true } : {}) });
   saveState();
   const advanced = syncProgram(date, exercise);
+  // The set that makes the goal's last workout day gets its own message.
+  const goalReached = Boolean(state.weeklyGoal) && daysBefore < state.weeklyGoal && Logic.weekAtAGlance(state.entries, date, weekStartDay()).workouts >= state.weeklyGoal;
 
   justAddedEntryId = id;
   justLoggedExercise = exercise;
@@ -475,6 +488,8 @@ function addSet(date, exercise, weight, reps) {
     showToast(t("toast.record", { exercise: name, weight: shown, previous, unit: state.unit }), { celebrate: true });
   } else if (advanced) {
     showToast(t("program.workoutDone", { next: routineName(advanced.nextRoutineId) }));
+  } else if (goalReached) {
+    showToast(t("goal.reached", { n: state.weeklyGoal }));
   } else {
     showToast(t("toast.saved", { exercise: name, n: setNumber }));
   }
@@ -844,6 +859,21 @@ function adviceText(advice) {
   const { shown, deload } = advice;
   const values = { weight: Logic.formatWeight(shown.weight, state.unit), unit: state.unit, reps: repsText(shown.reps) };
   return t(deload ? "suggest.deloadText" : "suggest.text", values);
+}
+
+// The weekly goal drop-down in the Workout settings: no goal, or 1 to 7 workouts a week.
+function renderWeeklyGoalSetting() {
+  const choices = Array.from({ length: Logic.MAX_WEEKLY_GOAL }, (_, i) => option(String(i + 1), String(i + 1)));
+  $("weekly-goal").replaceChildren(option("", t("goal.none")), ...choices);
+  $("weekly-goal").value = state.weeklyGoal === null ? "" : String(state.weeklyGoal);
+}
+
+function onWeeklyGoalChange() {
+  const chosen = $("weekly-goal").value;
+  state.weeklyGoal = chosen === "" ? null : Number(chosen);
+  saveState();
+  renderStatStrip();
+  showToast(state.weeklyGoal === null ? t("goal.removed") : t("goal.saved", { n: state.weeklyGoal }));
 }
 
 function renderSuggestion() {
@@ -3673,6 +3703,7 @@ function applyLanguage() {
   applyUnit();
   renderExerciseOptions();
   renderProgressionSettings();
+  renderWeeklyGoalSetting();
   renderSuggestion();
   renderRoutinePicker();
   renderToday();
@@ -3991,6 +4022,7 @@ function init() {
     renderToday();
     renderSuggestion();
   });
+  $("weekly-goal").addEventListener("change", onWeeklyGoalChange);
   $("rest-seconds").addEventListener("change", onRestSecondsChange);
   $("rest-auto").addEventListener("change", onRestToggleChange);
   $("rest-sound").addEventListener("change", onRestToggleChange);

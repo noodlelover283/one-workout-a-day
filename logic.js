@@ -937,18 +937,25 @@ const Logic = (() => {
     return toDateString(new Date(year, month - 1, day - daysIntoWeek));
   }
 
-  // Weeks in a row with at least one workout, counting back from this week. A week that has not had a
-  // workout yet does not break the streak, so it only ends once a whole week has passed without one.
-  function currentWeeklyStreak(workoutDates, today, weekStart) {
-    const weeks = new Set([...workoutDates].map((date) => weekStartOf(date, weekStart)));
+  // Weeks in a row with at least `goal` workout days (one, when there is no goal), counting back from this
+  // week. A week that has not reached the goal yet does not break the streak, so it only ends once a whole
+  // week has passed without reaching it. Days after today are not counted.
+  function currentWeeklyStreak(workoutDates, today, weekStart, goal = 1) {
+    const daysIn = new Map();
+    for (const date of new Set(workoutDates)) {
+      if (date > today) continue;
+      const week = weekStartOf(date, weekStart);
+      daysIn.set(week, (daysIn.get(week) || 0) + 1);
+    }
+    const reached = (week) => (daysIn.get(week) || 0) >= goal;
     const weekBefore = (weekStartDate) => {
       const [year, month, day] = weekStartDate.split("-").map(Number);
       return toDateString(new Date(year, month - 1, day - 7));
     };
     let week = weekStartOf(today, weekStart);
-    if (!weeks.has(week)) week = weekBefore(week);
+    if (!reached(week)) week = weekBefore(week);
     let streak = 0;
-    while (weeks.has(week)) {
+    while (reached(week)) {
       streak += 1;
       week = weekBefore(week);
     }
@@ -976,8 +983,9 @@ const Logic = (() => {
   }
 
   // The numbers for the stat strip: workout days and working sets this week and last week, and the
-  // weekly streak. Warm-up sets are left out, the same as everywhere else.
-  function weekAtAGlance(entries, today, weekStart) {
+  // weekly streak (weeks that reached `goal` workout days, or had any workout when there is no goal).
+  // Warm-up sets are left out, the same as everywhere else.
+  function weekAtAGlance(entries, today, weekStart, goal = null) {
     const working = workingSets(entries);
     const thisWeek = weekStartOf(today, weekStart);
     const [year, month, day] = thisWeek.split("-").map(Number);
@@ -995,7 +1003,7 @@ const Logic = (() => {
       workoutsLastWeek: counts[lastWeek].days.size,
       sets: counts[thisWeek].sets,
       setsLastWeek: counts[lastWeek].sets,
-      streak: currentWeeklyStreak(new Set(entries.map((entry) => entry.date)), today, weekStart),
+      streak: currentWeeklyStreak(new Set(working.map((entry) => entry.date)), today, weekStart, goal || 1),
     };
   }
 
@@ -1822,6 +1830,16 @@ const Logic = (() => {
 
   const sanitizeWaterGoal = (saved) => (typeof saved === "number" && validateWaterGoal(saved) === "" ? saved : null);
 
+  // ---------- Weekly workout goal: how many days a week to train, 1 to 7 ----------
+
+  const MAX_WEEKLY_GOAL = 7;
+
+  function validateWeeklyGoal(goal) {
+    return Number.isInteger(goal) && goal >= 1 && goal <= MAX_WEEKLY_GOAL ? "" : "error.weeklyGoal";
+  }
+
+  const sanitizeWeeklyGoal = (saved) => (typeof saved === "number" && validateWeeklyGoal(saved) === "" ? saved : null);
+
   // ---------- Favorite meals: a whole meal saved under a name, to add to any day in one tap ----------
 
   const MAX_FAVORITE_NAME = 40;
@@ -1878,6 +1896,9 @@ const Logic = (() => {
     sanitizeWater,
     validateWaterGoal,
     sanitizeWaterGoal,
+    MAX_WEEKLY_GOAL,
+    validateWeeklyGoal,
+    sanitizeWeeklyGoal,
     macroSplit,
     defaultFavoriteName,
     saveFavoriteMeal,

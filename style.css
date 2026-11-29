@@ -673,6 +673,7 @@ li.empty { display: flex; align-items: center; gap: 14px; }
 
 /* The stat strip and the sidebar box only exist on a computer. */
 .stat-strip { display: none; }
+.goal-line { margin: 0 0 4px; font-weight: 600; }
 .sidebar { display: contents; }
 
 @media (min-width: 1024px) {
@@ -734,6 +735,7 @@ li.empty { display: flex; align-items: center; gap: 14px; }
 
   /* Stat strip: four big figures in one ruled box. */
   :root.has-dither .stat-strip::before { opacity: 0.08; --dither-fade: linear-gradient(90deg, #000, transparent 85%); }
+  #goal-line { display: none; }
   .stat-strip { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
   .stat-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 18px 20px; }
   .stat-card + .stat-card { border-inline-start: 1px solid var(--border); }
