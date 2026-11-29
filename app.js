@@ -84,7 +84,7 @@ function normalizeState(saved) {
   loaded.routines =loaded.routines.map((routine) =>
     routine && Array.isArray(routine.exercises) ? { ...routine, targets: Logic.sanitizeTargets(routine.targets, routine.exercises) } : routine
   );
-  loaded.entries = Logic.migrateEntries(loaded.entries);
+  loaded.entries = Logic.sanitizeEntryFeel(Logic.migrateEntries(loaded.entries));
   loaded.rest = { ...DEFAULT_REST, ...saved.rest };
   loaded.progression = {
     repGoal: Logic.DEFAULT_REP_GOAL,
@@ -261,12 +261,35 @@ function numberSets(sets) {
 
 const setTitle = (entry, number) => t(entry.warmup ? "set.warmupTitle" : "set.title", { n: number });
 
+// The three buttons that rate how a set felt. The chosen one is pressed, and pressing it again clears it.
+function feelChips(entry, number) {
+  const group = el("div", "feel-chips");
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", t("feel.groupAria", { n: number }));
+  for (const feel of Logic.FEELS) {
+    const chip = el("button", "feel-chip", t(`feel.${feel}`));
+    chip.type = "button";
+    chip.setAttribute("aria-pressed", String(entry.feel === feel));
+    chip.addEventListener("click", () => onFeelPick(entry, feel));
+    group.append(chip);
+  }
+  return group;
+}
+
+function onFeelPick(entry, feel) {
+  state.entries = Logic.setFeel(state.entries, entry.id, entry.feel === feel ? null : feel);
+  saveState();
+  renderSetLists();
+  renderFocus();
+}
+
 function setRow(entry, number) {
   if (entry.id === editingEntryId) return editSetRow(entry, number);
   const item = el("li", entry.id === justAddedEntryId ? "entry just-added" : "entry");
   const text = el("div");
   const weight = `${Logic.formatWeight(entry.weight, state.unit)} ${state.unit}`;
   text.append(el("strong", "", setTitle(entry, number)), el("span", "detail", `${weight} × ${repsText(entry.reps)}`));
+  if (!entry.warmup) text.append(feelChips(entry, number));
   const where = { n: number, exercise: exerciseLabel(entry.exercise), date: I18n.formatDate(entry.date) };
   const edit = el("button", "link", t("set.edit"));
   edit.type = "button";
@@ -918,9 +941,13 @@ function renderSuggestion() {
     $("suggestion-detail").textContent = reason;
     $("suggestion-note").textContent = fromProgram ? t("program.deloadNote", { percent: Logic.DELOAD_PERCENT }) : "";
   } else {
-    const reason = suggestion.increased
-      ? t("suggest.reasonUp", { goal, jump: jumpOf(group), unit })
-      : t("suggest.reasonRepeat", { goal, target: repsText(suggestion.reps) });
+    const reason = suggestion.held
+      ? t("suggest.reasonHeld", { goal })
+      : suggestion.doubled
+        ? t("suggest.reasonDouble", { goal, jump: jumpOf(group) * 2, unit })
+        : suggestion.increased
+          ? t("suggest.reasonUp", { goal, jump: jumpOf(group), unit })
+          : t("suggest.reasonRepeat", { goal, target: repsText(suggestion.reps) });
     $("suggestion-detail").textContent = reason;
     $("suggestion-note").textContent = stalled ? t("suggest.stalled", { group: muscleLabel(group) }) : "";
   }
@@ -1552,6 +1579,13 @@ function renderFocus() {
   const values = { sets: groupedSetsText(sets), unit: state.unit, count: sets.length, goal: target ? target.sets : 0 };
   const key = sets.length ? (target ? "focus.setsGoal" : "focus.sets") : target ? "focus.setsNoneGoal" : "focus.setsNone";
   $("focus-sets").textContent = t(key, values);
+  // Once a set is logged, the last one can be rated right there.
+  const lastLogged = Logic.lastSet(sets, exercise);
+  $("focus-feel").classList.toggle("hidden", !lastLogged);
+  if (lastLogged) {
+    $("focus-feel-label").textContent = t("focus.feelHeading");
+    $("focus-feel-chips").replaceChildren(feelChips(lastLogged, sets.length));
+  }
 
   $("focus-prev").disabled = focus.index === 0;
   const last = focus.index === slots.length - 1;

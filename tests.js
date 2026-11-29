@@ -382,6 +382,50 @@ test("the monthly recap counts goal weeks that start in the month, only once the
   assertEqual([empty.workouts, empty.sets, empty.records, empty.topGroup, empty.improved], [0, 0, [], null, null], "a month with nothing:");
 });
 
+// ---------- How a set felt ----------
+
+// Three sets of Bench Press in one session, with the given reps and feelings, for the suggestion rules.
+function benchSession(sets) {
+  return sets.map(([weight, reps, feel], n) => ({ id: `b${n}`, date: "2026-11-01", exercise: "Bench Press", weight, reps, ...(feel ? { feel } : {}) }));
+}
+const suggestAfter = (sets) => Logic.suggestNext(benchSession(sets), "Bench Press", 8, 5);
+
+test("a hard set at the top weight holds the weight even when the rep goal was reached", () => {
+  const plain = suggestAfter([[140, 8], [140, 8], [140, 8]]);
+  assertEqual([plain.weight, plain.increased, plain.held, plain.doubled], [145, true, false, false], "unrated:");
+  const hard = suggestAfter([[140, 8, "right"], [140, 8, "hard"], [140, 8]]);
+  assertEqual([hard.weight, hard.reps, hard.increased, hard.held], [140, 8, false, true], "one hard set holds it:");
+  // Rated sets at a lighter weight do not count; only the top weight does.
+  assertEqual(suggestAfter([[140, 8, "right"], [135, 8, "hard"]]).weight, 145, "a hard set below the top weight is ignored:");
+});
+
+test("sets at the top weight that all felt easy go up two jumps, and anything less than all does not", () => {
+  const easy = suggestAfter([[140, 8, "easy"], [140, 8, "easy"], [140, 8, "easy"]]);
+  assertEqual([easy.weight, easy.increased, easy.doubled], [150, true, true], "all easy:");
+  assertEqual(suggestAfter([[140, 8, "easy"], [140, 8, "easy"], [140, 8, "right"]]).weight, 145, "one just right:");
+  assertEqual(suggestAfter([[140, 8, "easy"], [140, 8, "easy"], [140, 8]]).weight, 145, "one unrated:");
+});
+
+test("how a set felt changes nothing while the rep goal was missed", () => {
+  const missed = (feel) => suggestAfter([[140, 8, feel], [140, 7, feel]]);
+  for (const feel of ["easy", "right", "hard", undefined]) {
+    const result = missed(feel);
+    assertEqual([result.weight, result.reps, result.increased, result.held, result.doubled], [140, 8, false, false, false], `rated ${feel}:`);
+  }
+});
+
+test("a set's feeling can be set, changed and cleared without touching the original, and a bad saved value is dropped", () => {
+  const entries = [{ id: "1", weight: 100, reps: 5 }, { id: "2", weight: 100, reps: 5, feel: "easy" }];
+  const rated = Logic.setFeel(entries, "1", "hard");
+  assertEqual(rated.map((e) => e.feel), ["hard", "easy"], "set:");
+  assertEqual(entries[0].feel, undefined, "the original is untouched:");
+  assertEqual(Logic.setFeel(rated, "2", null).map((e) => e.feel), ["hard", undefined], "cleared:");
+  assertEqual("feel" in Logic.setFeel(rated, "2", null)[1], false, "cleared means gone:");
+  const loaded = Logic.sanitizeEntryFeel([{ id: "a", feel: "bogus" }, { id: "b", feel: 3 }, { id: "c", feel: "right" }, { id: "d" }]);
+  assertEqual(loaded.map((e) => e.feel), [undefined, undefined, "right", undefined], "saved values:");
+  assertEqual(loaded.some((e) => "feel" in e && e.feel === undefined), false, "bad values are removed, not set to undefined:");
+});
+
 // ---------- Saved data and helpers ----------
 
 test("old '3 sets of 8' entries are split into separate sets", () => {
@@ -2814,6 +2858,106 @@ test("a month with no workouts says so instead of showing zeros, and has nothing
     if (!isShown(doc.getElementById("recap-empty")) || !doc.getElementById("recap-empty").innerText.includes("No workouts logged in")) throw new Error("the empty month should say so");
     if (doc.querySelectorAll("#recap-list li").length) throw new Error("no lines should show for an empty month");
     if (isShown(doc.getElementById("recap-share"))) throw new Error("there is nothing to share");
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("each working set has Easy / Right / Hard buttons that rate it, press again to clear, and warm-ups have none", async () => {
+  const data = screenTestData();
+  data.entries = [
+    ...setsOn(daysAgo(0), "Squat", 2, "work"),
+    { id: "warm-1", date: daysAgo(0), exercise: "Squat", weight: 45, reps: 10, warmup: true },
+  ];
+  const app = await openApp({ data });
+  try {
+    const doc = app.doc;
+    const rows = () => [...doc.querySelectorAll("#today-list .entry")];
+    const chipsIn = (row) => [...row.querySelectorAll(".feel-chip")];
+    const workRows = () => rows().filter((row) => chipsIn(row).length > 0);
+    assertEqual(workRows().length, 2, "the two working sets have chips, the warm-up does not:");
+    const root = doc.documentElement;
+    if (root.scrollWidth > root.clientWidth) throw new Error(`the Log tab runs ${root.scrollWidth - root.clientWidth}px wider than the screen`);
+    assertEqual(chipsIn(workRows()[0]).map((chip) => chip.textContent), ["Easy", "Right", "Hard"], "the buttons:");
+    if (chipsIn(workRows()[0]).some((chip) => chip.getAttribute("aria-pressed") !== "false")) throw new Error("nothing is rated yet");
+
+    chipsIn(workRows()[1])[2].click();
+    assertEqual(chipsIn(workRows()[1]).map((chip) => chip.getAttribute("aria-pressed")), ["false", "false", "true"], "Hard is pressed:");
+    assertEqual(savedData(app).entries.find((entry) => entry.id === "work-1").feel, "hard", "saved on the second set:");
+    assertEqual(savedData(app).entries.find((entry) => entry.id === "work-0").feel, undefined, "the first set is untouched:");
+    chipsIn(workRows()[1])[0].click();
+    assertEqual(savedData(app).entries.find((entry) => entry.id === "work-1").feel, "easy", "changed to Easy:");
+    chipsIn(workRows()[1])[0].click();
+    assertEqual("feel" in savedData(app).entries.find((entry) => entry.id === "work-1"), false, "pressing it again clears it:");
+    if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("the rating buttons never make a set row wider than the screen, even in the language with the longest labels", async () => {
+  const data = screenTestData();
+  data.language = "ru";
+  data.entries = setsOn(daysAgo(0), "Squat", 2, "work");
+  const app = await openApp({ data });
+  try {
+    const root = app.doc.documentElement;
+    if (!app.doc.querySelector("#today-list .feel-chip")) throw new Error("the sets should have rating buttons");
+    if (root.scrollWidth > root.clientWidth) throw new Error(`the Log tab runs ${root.scrollWidth - root.clientWidth}px wider than the screen`);
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("the next suggestion follows how the last session felt: hard holds, all easy goes up two jumps", async () => {
+  const ratedSession = (feels) => feels.map((feel, n) => ({ id: `s${n}`, date: daysAgo(5), exercise: "Bench Press", weight: 140, reps: 8, ...(feel ? { feel } : {}) }));
+  const cases = [
+    [[null, null, null], "Suggested: 145 lb × 8 reps", "go up"],
+    [["right", "hard", null], "Suggested: 140 lb × 8 reps", "felt hard"],
+    [["easy", "easy", "easy"], "Suggested: 150 lb × 8 reps", "two jumps"],
+  ];
+  for (const [feels, expected, reason] of cases) {
+    const data = screenTestData();
+    data.entries = ratedSession(feels);
+    const app = await openApp({ data });
+    try {
+      const doc = app.doc;
+      const box = doc.getElementById("exercise");
+      box.value = "Bench Press";
+      fireEvent(box, "input");
+      assertEqual(doc.getElementById("suggestion-text").innerText.trim(), expected, `${JSON.stringify(feels)}:`);
+      if (!doc.getElementById("suggestion-detail").textContent.includes(reason)) throw new Error(`the reason for ${JSON.stringify(feels)} should mention "${reason}": "${doc.getElementById("suggestion-detail").textContent}"`);
+    } finally {
+      closeApp(app);
+    }
+  }
+});
+
+test("focused mode asks how the last set felt once a set is logged, and rates that set", async () => {
+  const app = await openApp();
+  try {
+    const doc = app.doc;
+    const byId = (id) => doc.getElementById(id);
+    chooseDay(app, "2020-01-09");
+    byId("routine-select").value = "r1";
+    fireEvent(byId("routine-select"), "change");
+    byId("focus-start").click();
+    if (isShown(byId("focus-feel"))) throw new Error("there is no set to rate before the first one");
+    byId("focus-weight").value = "100";
+    byId("focus-reps").value = "8";
+    byId("focus-done").click();
+    if (!isShown(byId("focus-feel"))) throw new Error("after a set the row should ask how it felt");
+    assertEqual(byId("focus-feel-label").innerText.trim(), "How did that feel?", "the question:");
+    const chips = () => [...doc.querySelectorAll("#focus-feel-chips .feel-chip")];
+    assertEqual(chips().map((chip) => chip.textContent), ["Easy", "Right", "Hard"], "the buttons:");
+    chips()[1].click();
+    const saved = savedData(app).entries.filter((entry) => entry.date === "2020-01-09");
+    assertEqual(saved.map((entry) => entry.feel), ["right"], "the set is rated:");
+    assertEqual(chips().map((chip) => chip.getAttribute("aria-pressed")), ["false", "true", "false"], "Right is pressed:");
+    // A second set starts unrated, and the row now rates that one.
+    byId("focus-done").click();
+    assertEqual(chips().map((chip) => chip.getAttribute("aria-pressed")), ["false", "false", "false"], "the new set is unrated:");
+    if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
   } finally {
     closeApp(app);
   }

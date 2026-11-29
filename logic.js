@@ -472,13 +472,44 @@ const Logic = (() => {
     const topSets = session.filter((e) => e.weight === topWeight);
     const fewestReps = Math.min(...topSets.map((e) => e.reps));
     const hitGoal = fewestReps >= repGoal;
+    // How the sets at the top weight felt only matters once the rep goal was reached: a hard one holds the
+    // weight, and sets that were all easy go up two jumps instead of one. Sets with no rating count as neither.
+    const held = hitGoal && topSets.some((e) => e.feel === "hard");
+    const doubled = hitGoal && !held && topSets.every((e) => e.feel === "easy");
+    const weight = !hitGoal || held ? topWeight : topWeight + (doubled ? 2 : 1) * jumpLb;
     return {
-      weight: hitGoal ? topWeight + jumpLb : topWeight,
+      weight,
       reps: hitGoal ? repGoal : Math.min(repGoal, fewestReps + 1),
-      increased: hitGoal,
+      increased: hitGoal && !held,
+      held,
+      doubled,
       sessionDate: last.date,
       session,
     };
+  }
+
+  // How a set felt, saved on the set as feel: "easy", "right" or "hard". It is optional.
+  const FEELS = ["easy", "right", "hard"];
+
+  // The sets with a feeling that is not one of those lose it, so a bad saved value cannot reach the suggestions.
+  function sanitizeEntryFeel(entries) {
+    return entries.map((entry) => {
+      if (entry.feel === undefined || FEELS.includes(entry.feel)) return entry;
+      const clean = { ...entry };
+      delete clean.feel;
+      return clean;
+    });
+  }
+
+  // A copy of the sets with one set's feeling set, or cleared when `feel` is null.
+  function setFeel(entries, id, feel) {
+    return entries.map((entry) => {
+      if (entry.id !== id) return entry;
+      const next = { ...entry };
+      if (feel === null) delete next.feel;
+      else next.feel = feel;
+      return next;
+    });
   }
 
   // A deload takes this share of the weight off, a common rule of thumb for a lighter week.
@@ -2088,6 +2119,9 @@ const Logic = (() => {
     routineSlots,
     setRoutineSwap,
     sanitizeRoutineSwaps,
+    FEELS,
+    setFeel,
+    sanitizeEntryFeel,
     sanitizeProgram,
     STARTER_PROGRAMS,
     starterProgram,
