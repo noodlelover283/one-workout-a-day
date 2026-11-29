@@ -479,6 +479,46 @@ test("the plateaus still going are the groups the plateau check calls stalled, a
   assertEqual(Logic.plateauHistory(future, plateauOf, "2026-12-31")[0].plateaus.map((p) => p.end), [null], "a future set cannot end a plateau:");
 });
 
+// ---------- Eating on training days vs rest days ----------
+
+// One meal on a day with a single food, where only the numbers given are entered.
+const ateOn = (date, { carbs, calories, protein, fat }, id = date) => ({
+  id: `meal-${id}`,
+  date,
+  type: "lunch",
+  foods: [{ name: "Food", category: "carb", carbs, ...(calories === undefined ? {} : { calories }), ...(protein === undefined ? {} : { protein }), ...(fat === undefined ? {} : { fat }) }],
+});
+const workoutOn = (date, warmup = false) => ({ id: `w-${date}`, date, exercise: "Squat", weight: 100, reps: 5, ...(warmup ? { warmup: true } : {}) });
+
+test("eating is averaged separately on training days and rest days, counting only days with meals logged", () => {
+  const entries = [workoutOn("2026-11-02"), workoutOn("2026-11-04"), workoutOn("2026-11-09"), workoutOn("2026-11-12"), workoutOn("2026-11-06", true)];
+  const meals = [
+    ateOn("2026-11-02", { carbs: 300, calories: 3000, protein: 160 }),
+    ateOn("2026-11-04", { carbs: 320, calories: 3200, protein: 170 }),
+    ateOn("2026-11-09", { carbs: 340, calories: 3400, protein: 180 }),
+    ateOn("2026-11-05", { carbs: 200, calories: 2400, protein: 120 }),
+    // A warm-up alone does not make a training day.
+    ateOn("2026-11-06", { carbs: 180, calories: 2200, protein: 100 }),
+    // No protein entered on this one, so it is left out of the protein average only.
+    ateOn("2026-11-07", { carbs: 220, calories: 2600 }),
+    // Outside the 30 days, and after today: both ignored.
+    ateOn("2026-10-15", { carbs: 999, calories: 9999, protein: 999 }),
+    ateOn("2026-12-01", { carbs: 999, calories: 9999, protein: 999 }),
+  ];
+  const result = Logic.eatingByDayKind(entries, meals, "2026-11-30", 30);
+  // 11-12 had a workout but no meals, so it is not counted either.
+  assertEqual(result.training, { days: 3, carbs: 320, protein: 170, calories: 3200, fat: null }, "training days:");
+  assertEqual(result.rest, { days: 3, carbs: 200, protein: 110, calories: 2400, fat: null }, "rest days:");
+});
+
+test("with no meals, or nothing entered for a nutrient, the averages are null rather than zero", () => {
+  const none = Logic.eatingByDayKind([workoutOn("2026-11-02")], [], "2026-11-30", 30);
+  assertEqual(none, { training: { days: 0, carbs: null, protein: null, calories: null, fat: null }, rest: { days: 0, carbs: null, protein: null, calories: null, fat: null } }, "nothing logged:");
+  // Only carbs entered: calories and protein stay null, carbs is a real number.
+  const carbsOnly = Logic.eatingByDayKind([], [ateOn("2026-11-03", { carbs: 0 }), ateOn("2026-11-04", { carbs: 5 })], "2026-11-30", 30);
+  assertEqual([carbsOnly.rest.days, carbsOnly.rest.carbs, carbsOnly.rest.calories, carbsOnly.training.days], [2, 3, null, 0], "carbs only:");
+});
+
 // ---------- Saved data and helpers ----------
 
 test("old '3 sets of 8' entries are split into separate sets", () => {
@@ -3057,6 +3097,82 @@ test("with no plateaus the history says when one would appear, and the card's li
     if (!doc.getElementById("plateau-history").innerText.includes("No plateaus yet")) throw new Error(`the panel reads "${doc.getElementById("plateau-history").innerText}"`);
   } finally {
     closeApp(app);
+  }
+});
+
+test("the Meals tab compares eating on training days with rest days, with the day counts and the difference", async () => {
+  const data = screenTestData();
+  const meal = (ago, nutrients) => ateOn(daysAgo(ago), nutrients, `s${ago}`);
+  data.entries = [1, 3, 5].map((ago) => workoutOn(daysAgo(ago)));
+  data.meals = [
+    meal(1, { carbs: 300, calories: 3000, protein: 160 }),
+    meal(3, { carbs: 320, calories: 3200, protein: 180 }),
+    meal(5, { carbs: 340, calories: 3400, protein: 200 }),
+    meal(2, { carbs: 200, calories: 2400, protein: 120 }),
+    meal(4, { carbs: 220, calories: 2600, protein: 140 }),
+    meal(6, { carbs: 180, calories: 2200, protein: 100 }),
+  ];
+  const app = await openApp({ data });
+  try {
+    const doc = app.doc;
+    showTab(app, "meals");
+    const table = doc.querySelector("#eating-compare .eating-table");
+    if (!table) throw new Error("the comparison should be drawn");
+    const cells = [...table.children].map((cell) => cell.innerText.replace(/\s+/g, " ").trim());
+    // The header: a blank, Training days (3 days), Rest days (3 days), Difference.
+    assertEqual(cells.slice(1, 4), ["Training days 3 days", "Rest days 3 days", "Difference"], "the header:");
+    const row = (label) => {
+      const start = cells.findIndex((text) => text === label);
+      return cells.slice(start + 1, start + 4);
+    };
+    assertEqual(row("Calories (kcal)"), ["3,200", "2,400", "+800"], "calories:");
+    assertEqual(row("Protein (g)"), ["180", "120", "+60"], "protein:");
+    assertEqual(row("Carbs (g)"), ["320", "200", "+120"], "carbs:");
+    if (cells.includes("Fat (g)")) throw new Error("fat was never entered, so it should not have a row");
+    if (isShown(doc.getElementById("eating-note"))) throw new Error("three days on each side needs no caution");
+    if (!doc.getElementById("eating-hint").innerText.includes("30 days")) throw new Error(`the hint reads "${doc.getElementById("eating-hint").innerText}"`);
+    if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("the training vs rest comparison explains itself when there is nothing to compare, or only one kind of day", async () => {
+  const empty = screenTestData();
+  empty.meals = [];
+  const app = await openApp({ data: empty });
+  try {
+    showTab(app, "meals");
+    if (!app.doc.getElementById("eating-compare").innerText.includes("Log some meals")) throw new Error("with no meals it should say what to do");
+    if (app.doc.querySelector("#eating-compare .eating-table")) throw new Error("no table without meals");
+  } finally {
+    closeApp(app);
+  }
+  // Meals only on training days: a table with a dash on the rest side, and a note that it needs both.
+  const oneSided = screenTestData();
+  oneSided.entries = [workoutOn(daysAgo(1)), workoutOn(daysAgo(2))];
+  oneSided.meals = [ateOn(daysAgo(1), { carbs: 300, calories: 3000 }, "a"), ateOn(daysAgo(2), { carbs: 320, calories: 3200 }, "b")];
+  const second = await openApp({ data: oneSided });
+  try {
+    const doc = second.doc;
+    showTab(second, "meals");
+    const cells = [...doc.querySelectorAll("#eating-compare .eating-table > span")].map((cell) => cell.innerText.replace(/\s+/g, " ").trim());
+    const start = cells.findIndex((text) => text === "Calories (kcal)");
+    assertEqual(cells.slice(start + 1, start + 4), ["3,100", "—", "—"], "only training days:");
+    if (!isShown(doc.getElementById("eating-note")) || !doc.getElementById("eating-note").innerText.includes("both training and rest days")) throw new Error("the note should say it needs both kinds of day");
+  } finally {
+    closeApp(second);
+  }
+  // A few days on one side: a caution, but still a comparison.
+  const few = screenTestData();
+  few.entries = [workoutOn(daysAgo(1))];
+  few.meals = [ateOn(daysAgo(1), { carbs: 300, calories: 3000 }, "a"), ateOn(daysAgo(2), { carbs: 200, calories: 2400 }, "b")];
+  const third = await openApp({ data: few });
+  try {
+    showTab(third, "meals");
+    if (!third.doc.getElementById("eating-note").innerText.includes("Fewer than 3 days")) throw new Error("one day on each side should be called a rough guide");
+  } finally {
+    closeApp(third);
   }
 });
 

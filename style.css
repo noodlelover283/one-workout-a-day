@@ -145,6 +145,10 @@ textarea { min-height: 80px; resize: vertical; }
 .recap-list li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .recap-list li span { color: var(--muted); }
 .recap-list li strong { text-align: end; }
+.eating-table { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr; gap: 8px; align-items: baseline; margin-top: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.eating-table .head { color: var(--muted); font-size: 0.75rem; line-height: 1.25; }
+.eating-table .head small { display: block; }
+.eating-table .num { text-align: end; font-weight: 700; }
 .plateau-group { margin-top: 16px; }
 .plateau-group .hint { margin: 2px 0 0; }
 .plateau-item { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }

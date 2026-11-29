@@ -3026,6 +3026,7 @@ function renderMeals() {
   $("protein-goal").placeholder = planProtein ? t("meals.proteinGoalPlan", { grams: planProtein.protein }) : "";
   renderDayNutrition();
   renderCarbChart();
+  renderEating();
   $("meal-copy-previous").textContent = t("meals.copyPrevious", { date: I18n.formatShortDate(Logic.dayBefore(mealDate())) });
   renderWater();
   renderFavoriteMeals();
@@ -3407,6 +3408,47 @@ function chartGoal() {
   if (chartNutrient === "protein") return proteinGoal();
   const plan = Logic.calorieTarget(state.diet, state.sex, Logic.latestBodyweight(state.bodyweights));
   return plan ? plan.target : null;
+}
+
+// Average calories, protein, carbs and fat on days with a workout and on days without, over the last 30 days.
+function renderEating() {
+  const eating = Logic.eatingByDayKind(state.entries, state.meals, today(), Logic.EATING_DAYS);
+  $("eating-hint").textContent = t("eating.hint", { days: Logic.EATING_DAYS });
+  const logged = eating.training.days + eating.rest.days;
+  const rows = [
+    ["calories", "meals.calories"],
+    ["protein", "meals.protein"],
+    ["carbs", "meals.carbs"],
+    ["fat", "meals.fat"],
+  ].filter(([nutrient]) => eating.training[nutrient] !== null || eating.rest[nutrient] !== null);
+  const note = $("eating-note");
+  if (logged === 0 || rows.length === 0) {
+    $("eating-compare").replaceChildren(el("p", "empty", t("eating.empty")));
+    note.classList.add("hidden");
+    return;
+  }
+  const number = (value) => (value === null ? "—" : value.toLocaleString(I18n.locale()));
+  const difference = (a, b) => (a === null || b === null ? "—" : `${a - b > 0 ? "+" : a - b < 0 ? "−" : ""}${Math.abs(a - b).toLocaleString(I18n.locale())}`);
+  const head = (label, count) => {
+    const cell = el("span", "head", label);
+    if (count !== null) cell.append(el("small", "", I18n.daysText(count)));
+    return cell;
+  };
+  const cells = [el("span"), head(t("eating.training"), eating.training.days), head(t("eating.rest"), eating.rest.days), head(t("eating.diff"), null)];
+  for (const [nutrient, label] of rows) {
+    cells.push(
+      el("span", "", t(label)),
+      el("span", "num", number(eating.training[nutrient])),
+      el("span", "num", number(eating.rest[nutrient])),
+      el("span", "num", difference(eating.training[nutrient], eating.rest[nutrient]))
+    );
+  }
+  const table = el("div", "eating-table");
+  table.append(...cells);
+  $("eating-compare").replaceChildren(table);
+  const fewest = Math.min(eating.training.days, eating.rest.days);
+  note.classList.toggle("hidden", fewest >= 3);
+  note.textContent = t(fewest === 0 ? "eating.needBoth" : "eating.fewDays");
 }
 
 function renderCarbChart() {

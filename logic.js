@@ -1846,6 +1846,33 @@ const Logic = (() => {
     });
   }
 
+  // How many days back the training vs rest day comparison looks.
+  const EATING_DAYS = 30;
+
+  // What was eaten on average per day over the last `days` days up to `endDate`, split into training days (a
+  // day with a logged working set) and rest days. Only days with at least one meal logged count, so a day that
+  // was never logged does not pull an average down, and a nutrient is averaged over the days where some food had
+  // it entered. Returns { training, rest }, each { days, carbs, protein, calories, fat }: days is how many logged
+  // days of that kind there were, and each nutrient is a whole-number average or null when no day had it.
+  function eatingByDayKind(entries, meals, endDate, days) {
+    const workoutDates = new Set(workingSets(entries).map((entry) => entry.date));
+    const mealDates = new Set(meals.map((meal) => meal.date));
+    const series = Object.fromEntries(CHART_NUTRIENTS.map((nutrient) => [nutrient, nutrientByDay(meals, endDate, days, nutrient)]));
+    const dayIndexes = { training: [], rest: [] };
+    series.carbs.forEach(({ date }, index) => {
+      if (mealDates.has(date)) dayIndexes[workoutDates.has(date) ? "training" : "rest"].push(index);
+    });
+    const summary = (indexes) => {
+      const result = { days: indexes.length };
+      for (const nutrient of CHART_NUTRIENTS) {
+        const values = indexes.map((index) => series[nutrient][index].value).filter((value) => value !== null);
+        result[nutrient] = values.length > 0 ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
+      }
+      return result;
+    };
+    return { training: summary(dayIndexes.training), rest: summary(dayIndexes.rest) };
+  }
+
   const MAX_PROTEIN_GOAL = 500;
 
   // Checks a daily protein goal in grams. null means no goal of your own (the Plan's target is used), which is allowed.
@@ -2088,6 +2115,8 @@ const Logic = (() => {
     dayBefore,
     copyMealsToDay,
     CHART_NUTRIENTS,
+    EATING_DAYS,
+    eatingByDayKind,
     replaceMeal,
     rememberFood,
     sanitizeFoodLibrary,
