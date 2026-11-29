@@ -2282,6 +2282,39 @@ function renderPlateaus() {
   );
 }
 
+// ---------- Plateau history ----------
+
+// Each muscle group that has had a plateau, with a summary line and its plateaus, newest first.
+function renderPlateauHistory() {
+  const history = Logic.plateauHistory(workingEntries(), muscleOf, today(), stallDaysOf);
+  $("plateau-history-hint").textContent = t("plateauHistory.hint", { sessions: Logic.MIN_SESSIONS_TO_JUDGE });
+  if (history.length === 0) {
+    $("plateau-history").replaceChildren(el("p", "empty", t("plateauHistory.empty")));
+    return;
+  }
+  $("plateau-history").replaceChildren(
+    ...history.map(({ group, plateaus }) => {
+      const section = el("div", "plateau-group");
+      const longest = Math.max(...plateaus.map((p) => p.days));
+      section.append(el("strong", "", muscleLabel(group)), el("p", "hint", t("plateauHistory.summary", { count: plateaus.length, longest: I18n.daysText(longest) })));
+      for (const p of plateaus) {
+        const item = el("div", p.end === null ? "plateau-item ongoing" : "plateau-item");
+        const days = I18n.daysText(p.days);
+        if (p.end === null) {
+          const head = el("p", "", t("plateauHistory.ongoing", { days, start: I18n.formatDate(p.start) }));
+          item.append(head, el("span", "badge", t("plateauHistory.now")));
+        } else {
+          item.append(el("p", "", t("plateauHistory.range", { days, start: I18n.formatDate(p.start), end: I18n.formatDate(p.end) })));
+          const key = p.brokenBy.first ? "plateauHistory.brokenByNew" : "plateauHistory.brokenBy";
+          item.append(el("p", "detail", t(key, { exercise: exerciseLabel(p.brokenBy.exercise), weight: Logic.formatWeight(p.brokenBy.weight, state.unit), unit: state.unit })));
+        }
+        section.append(item);
+      }
+      return section;
+    })
+  );
+}
+
 // ---------- Weekly volume ----------
 
 const setsCountText = (count) => I18n.plural("volumeSets", count);
@@ -3704,6 +3737,11 @@ function dashboardStats() {
   // Groups under the band last week matter more than this week's count, which is still growing.
   const lowCount = Logic.lowVolumeGroups(groups).length;
   if (lowCount > 0) stats.volume = t("volume.lowCard", { low: Logic.VOLUME_RANGE.low, count: lowCount });
+  const plateaus = Logic.plateauHistory(workingEntries(), muscleOf, today(), stallDaysOf);
+  const stalledNow = plateaus.filter(({ plateaus: list }) => list.some((p) => p.end === null)).map(({ group }) => muscleLabel(group));
+  const plateauCount = plateaus.reduce((sum, { plateaus: list }) => sum + list.length, 0);
+  if (stalledNow.length > 0) stats.plateaus = t("plateauHistory.cardOngoing", { groups: stalledNow.join(", ") });
+  else if (plateauCount > 0) stats.plateaus = t("plateauHistory.cardCount", { count: plateauCount });
   const thisMonth = currentMonth();
   const monthWorkouts = monthRecap(thisMonth).workouts;
   if (monthWorkouts > 0) stats.recap = t("recap.cardStat", { count: monthWorkouts });
@@ -3758,6 +3796,7 @@ function closePanel(tab) {
 function renderProgress() {
   renderDashboardCards();
   renderRecap();
+  renderPlateauHistory();
   renderPlateaus();
   renderVolume();
   renderRecords();

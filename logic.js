@@ -598,6 +598,61 @@ const Logic = (() => {
     return Object.values(best).sort((a, b) => b.date.localeCompare(a.date) || a.exercise.localeCompare(b.exercise));
   }
 
+  // Each muscle group's plateaus: the stretches of `stallDaysOf(group)` days or more between one record in the
+  // group and the next (the first session of an exercise counts as a record, as in the plateau check). A
+  // finished plateau needs at least MIN_SESSIONS_TO_JUDGE training days inside it, so time off is not counted;
+  // one still going is listed when the plateau check calls the group stalled (the same days and sessions).
+  // Returns [{ group, plateaus }] in MUSCLE_GROUPS order, each plateau { start, end, days, sessions, brokenBy }
+  // newest first, with end and brokenBy null for one still going (days then counts up to today). brokenBy is the
+  // heaviest record set on the day that ended it: { exercise, weight, first }, first being that exercise's first
+  // session.
+  function plateauHistory(entries, muscleOf, today, stallDaysOf = () => STALL_DAYS) {
+    const sorted = entries.filter((entry) => entry.date <= today).sort((a, b) => a.date.localeCompare(b.date));
+    const best = {};
+    const byGroup = {};
+    for (const entry of sorted) {
+      const group = muscleOf(entry.exercise);
+      if (!group) continue;
+      const info = byGroup[group] || (byGroup[group] = { records: new Map(), days: new Set() });
+      info.days.add(entry.date);
+      if (best[entry.exercise] !== undefined && !(entry.weight > best[entry.exercise])) continue;
+      const first = best[entry.exercise] === undefined;
+      best[entry.exercise] = entry.weight;
+      const onDay = info.records.get(entry.date) || [];
+      const same = onDay.find((record) => record.exercise === entry.exercise);
+      if (same) same.weight = entry.weight;
+      else onDay.push({ exercise: entry.exercise, weight: entry.weight, first });
+      info.records.set(entry.date, onDay);
+    }
+    const history = [];
+    for (const group of MUSCLE_GROUPS) {
+      const info = byGroup[group];
+      if (!info) continue;
+      const limit = stallDaysOf(group);
+      const recordDays = [...info.records.keys()].sort();
+      const trainingDays = [...info.days].sort();
+      const plateaus = [];
+      recordDays.forEach((start, i) => {
+        const end = recordDays[i + 1];
+        if (end === undefined) {
+          const length = daysBetween(start, today);
+          if (length >= limit && trainingDays.length >= MIN_SESSIONS_TO_JUDGE) {
+            plateaus.push({ start, end: null, days: length, sessions: trainingDays.filter((day) => day > start).length, brokenBy: null });
+          }
+          return;
+        }
+        const length = daysBetween(start, end);
+        const sessions = trainingDays.filter((day) => day > start && day < end).length;
+        if (length >= limit && sessions >= MIN_SESSIONS_TO_JUDGE) {
+          const [top] = [...info.records.get(end)].sort((a, b) => b.weight - a.weight || a.exercise.localeCompare(b.exercise));
+          plateaus.push({ start, end, days: length, sessions, brokenBy: top });
+        }
+      });
+      if (plateaus.length > 0) history.push({ group, plateaus: plateaus.reverse() });
+    }
+    return history;
+  }
+
   // One status per muscle group that has been trained at least once.
   function plateauStatus(entries, muscleOf, today, stallDaysOf = () => STALL_DAYS) {
     const records = recordDates(entries);
@@ -2160,6 +2215,7 @@ const Logic = (() => {
     isNewRecord,
     recordDates,
     plateauStatus,
+    plateauHistory,
     exerciseSeries,
     ONE_REP_MAX_MAX_REPS,
     estimateOneRepMax,

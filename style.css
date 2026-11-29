@@ -145,6 +145,13 @@ textarea { min-height: 80px; resize: vertical; }
 .recap-list li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .recap-list li span { color: var(--muted); }
 .recap-list li strong { text-align: end; }
+.plateau-group { margin-top: 16px; }
+.plateau-group .hint { margin: 2px 0 0; }
+.plateau-item { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.plateau-item.ongoing { border-color: var(--warn); }
+.plateau-item .badge { display: inline-block; margin-top: 6px; padding: 2px 8px; border: 1px solid var(--warn); color: var(--warn); font-size: 0.75rem; }
+.plateau-item p { margin: 0; }
+.plateau-item .detail { margin-top: 4px; }
 .volume-head .hint { margin: 0; }
 .volume-flag { color: var(--warn); font-weight: 600; }
 .volume-row .volume-flag { margin: 2px 0 0; font-size: 0.85rem; }

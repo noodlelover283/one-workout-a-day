@@ -426,6 +426,59 @@ test("a set's feeling can be set, changed and cleared without touching the origi
   assertEqual(loaded.some((e) => "feel" in e && e.feel === undefined), false, "bad values are removed, not set to undefined:");
 });
 
+// ---------- Plateau history ----------
+
+const plateauGroups = { Squat: "Legs", "Leg Press": "Legs", "Bench Press": "Chest", "Barbell Row": "Back", "Lat Pulldown": "Back" };
+const plateauOf = (exercise) => plateauGroups[exercise] || "";
+const liftsOn = (exercise, weight, dates) => dates.map((date, n) => ({ id: `${exercise}-${date}-${n}`, date, exercise, weight, reps: 5 }));
+const plateauEntries = [
+  // Legs: a long plateau at 200, ended by a Squat record on 10-10; then a new exercise on 10-20, then nothing new.
+  ...liftsOn("Squat", 200, ["2026-09-01", "2026-09-05", "2026-09-10", "2026-09-15"]),
+  ...liftsOn("Squat", 205, ["2026-10-10", "2026-10-12", "2026-10-14", "2026-10-16"]),
+  ...liftsOn("Leg Press", 300, ["2026-10-20", "2026-10-25", "2026-10-30", "2026-11-05"]),
+  // Chest: only two sessions in a 75-day gap, which is time off and not a plateau, then a record.
+  ...liftsOn("Bench Press", 100, ["2026-08-01", "2026-08-05", "2026-08-10"]),
+  ...liftsOn("Bench Press", 105, ["2026-10-15"]),
+  // Back: a plateau ended by the first session of a new exercise.
+  ...liftsOn("Barbell Row", 100, ["2026-08-01", "2026-08-05", "2026-08-10", "2026-08-15"]),
+  ...liftsOn("Lat Pulldown", 80, ["2026-09-20"]),
+];
+const plateauToday = "2026-11-30";
+
+test("plateau history lists each stretch that ran past the limit, newest first, with what ended it", () => {
+  const history = Logic.plateauHistory(plateauEntries, plateauOf, plateauToday);
+  const legs = history.find((item) => item.group === "Legs").plateaus;
+  assertEqual(legs.length, 2, "Legs has two plateaus:");
+  assertEqual(legs[0], { start: "2026-10-20", end: null, days: 41, sessions: 3, brokenBy: null }, "the one still going comes first:");
+  assertEqual(legs[1], { start: "2026-09-01", end: "2026-10-10", days: 39, sessions: 3, brokenBy: { exercise: "Squat", weight: 205, first: false } }, "the finished one:");
+  // 10 days from the Squat record to the Leg Press first session is under the limit, so it is not a plateau.
+  assertEqual(history.map((item) => item.group), ["Chest", "Back", "Legs"], "groups in the usual order:");
+});
+
+test("time off is not a plateau, and a new exercise's first session can end one", () => {
+  const history = Logic.plateauHistory(plateauEntries, plateauOf, plateauToday);
+  // Chest: Aug 1 to Oct 15 had only two sessions in between, so only the stretch since the October record counts.
+  const chest = history.find((item) => item.group === "Chest").plateaus;
+  assertEqual(chest, [{ start: "2026-10-15", end: null, days: 46, sessions: 0, brokenBy: null }], "chest:");
+  const back = history.find((item) => item.group === "Back").plateaus;
+  const finished = back.find((p) => p.end !== null);
+  assertEqual([finished.start, finished.end, finished.days, finished.sessions], ["2026-08-01", "2026-09-20", 50, 3], "back's finished plateau:");
+  assertEqual(finished.brokenBy, { exercise: "Lat Pulldown", weight: 80, first: true }, "ended by a new exercise:");
+});
+
+test("the plateaus still going are the groups the plateau check calls stalled, and a group's own limit decides", () => {
+  const stalledNow = Logic.plateauStatus(plateauEntries, plateauOf, plateauToday).filter((s) => s.state === "stalled").map((s) => s.group).sort();
+  const ongoing = Logic.plateauHistory(plateauEntries, plateauOf, plateauToday).filter((item) => item.plateaus.some((p) => p.end === null)).map((item) => item.group).sort();
+  assertEqual(ongoing, stalledNow, "history and the check agree on who is stalled:");
+  // With a 60-day limit for Legs, neither of its stretches (39 and 41 days) is a plateau.
+  const longer = Logic.plateauHistory(plateauEntries, plateauOf, plateauToday, (group) => (group === "Legs" ? 60 : 21));
+  assertEqual(longer.some((item) => item.group === "Legs"), false, "Legs with a longer limit:");
+  assertEqual(Logic.plateauHistory([], plateauOf, plateauToday), [], "no sets, no history:");
+  // Sets dated after today are ignored.
+  const future = liftsOn("Squat", 200, ["2026-09-01", "2026-09-05", "2026-09-10", "2026-09-15", "2027-01-01"]);
+  assertEqual(Logic.plateauHistory(future, plateauOf, "2026-12-31")[0].plateaus.map((p) => p.end), [null], "a future set cannot end a plateau:");
+});
+
 // ---------- Saved data and helpers ----------
 
 test("old '3 sets of 8' entries are split into separate sets", () => {
@@ -1668,7 +1721,7 @@ test("Progress opens as a dashboard: plateau check, exercise chart and cards tha
   try {
     const tab = showTab(app, "progress");
     const cards = [...tab.querySelectorAll(".dash-card")];
-    if (cards.length !== 7) throw new Error(`expected 7 dashboard cards, found ${cards.length}`);
+    if (cards.length !== 8) throw new Error(`expected 8 dashboard cards, found ${cards.length}`);
     if ([...tab.querySelectorAll(".detail-panel")].some((panel) => panel.getClientRects().length > 0)) throw new Error("no panel should show until its card is tapped");
     const stat = (name) => app.doc.getElementById(`dash-stat-${name}`).textContent;
     if (!/lb/.test(stat("body"))) throw new Error(`the Bodyweight card should show the latest weight, but reads "${stat("body")}"`);
@@ -2958,6 +3011,50 @@ test("focused mode asks how the last set felt once a set is logged, and rates th
     byId("focus-done").click();
     assertEqual(chips().map((chip) => chip.getAttribute("aria-pressed")), ["false", "false", "false"], "the new set is unrated:");
     if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("the plateau history card and panel show each group's plateaus, the one going now, and what ended the earlier one", async () => {
+  const data = screenTestData();
+  const squat = (weight, ago, tag) => ({ id: `${tag}-${ago}`, date: daysAgo(ago), exercise: "Squat", weight, reps: 5 });
+  data.entries = [
+    ...[100, 95, 90, 85].map((ago) => squat(200, ago, "flat")),
+    squat(205, 50, "record"),
+    ...[45, 40, 35].map((ago) => squat(205, ago, "flat2")),
+  ];
+  const app = await openApp({ data });
+  try {
+    const doc = app.doc;
+    const byId = (id) => doc.getElementById(id);
+    showTab(app, "progress");
+    assertEqual(byId("dash-stat-plateaus").innerText.trim(), "Stalled now: Legs", "the card:");
+    doc.querySelector('#progress-home .dash-card[data-panel="plateaus"]').click();
+    const groups = [...doc.querySelectorAll("#plateau-history .plateau-group")];
+    assertEqual(groups.length, 1, "one group:");
+    if (!groups[0].innerText.includes("Legs") || !groups[0].innerText.includes("Plateaus: 2")) throw new Error(`the group reads "${groups[0].innerText}"`);
+    const items = [...groups[0].querySelectorAll(".plateau-item")];
+    assertEqual(items.length, 2, "two plateaus:");
+    if (!items[0].classList.contains("ongoing") || !/still going/i.test(items[0].innerText)) throw new Error(`the first should be the one going now: "${items[0].innerText}"`);
+    if (items[1].classList.contains("ongoing") || !items[1].innerText.includes("Ended by Squat 205 lb")) throw new Error(`the second should be finished: "${items[1].innerText}"`);
+    if (!byId("plateau-history-hint").innerText.includes("3 workouts")) throw new Error("the hint should say how many workouts a plateau needs");
+    if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("with no plateaus the history says when one would appear, and the card's line stays empty", async () => {
+  const data = screenTestData();
+  data.entries = setsOn(daysAgo(2), "Bench Press", 3, "recent");
+  const app = await openApp({ data });
+  try {
+    const doc = app.doc;
+    showTab(app, "progress");
+    if (doc.getElementById("dash-stat-plateaus").innerText.trim() !== "") throw new Error("nothing to report on the card");
+    doc.querySelector('#progress-home .dash-card[data-panel="plateaus"]').click();
+    if (!doc.getElementById("plateau-history").innerText.includes("No plateaus yet")) throw new Error(`the panel reads "${doc.getElementById("plateau-history").innerText}"`);
   } finally {
     closeApp(app);
   }
