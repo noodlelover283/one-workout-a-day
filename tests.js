@@ -339,6 +339,49 @@ test("a weekly goal is a whole number from 1 to 7, and anything else is dropped 
   assertEqual([3, 8, "3", null, undefined, 2.5].map(Logic.sanitizeWeeklyGoal), [3, null, null, null, null, null], "saved values:");
 });
 
+// ---------- Monthly recap ----------
+
+const recapGroups = { Squat: "Legs", "Bench Press": "Chest", "Barbell Row": "Back" };
+const recapOptions = (extra = {}) => ({ muscleOf: (exercise) => recapGroups[exercise] || "", weekStart: 1, goal: null, bodyweights: [], today: "2026-11-15", ...extra });
+const recapEntries = [
+  { id: "1", date: "2026-09-20", exercise: "Squat", weight: 200, reps: 5 },
+  { id: "2", date: "2026-09-25", exercise: "Barbell Row", weight: 100, reps: 8 },
+  { id: "3", date: "2026-10-05", exercise: "Squat", weight: 220, reps: 5 },
+  { id: "4", date: "2026-10-05", exercise: "Squat", weight: 220, reps: 5 },
+  { id: "5", date: "2026-10-06", exercise: "Bench Press", weight: 135, reps: 8 },
+  { id: "6", date: "2026-10-07", exercise: "Squat", weight: 100, reps: 10, warmup: true },
+  { id: "7", date: "2026-10-12", exercise: "Squat", weight: 225, reps: 3 },
+  { id: "8", date: "2026-10-13", exercise: "Bench Press", weight: 140, reps: 8 },
+  { id: "9", date: "2026-10-13", exercise: "Barbell Row", weight: 105, reps: 8 },
+  { id: "10", date: "2026-12-01", exercise: "Squat", weight: 300, reps: 1 },
+];
+
+test("the monthly recap counts the month's workouts, sets, weight lifted, new top weights and most-trained group", () => {
+  const recap = Logic.monthlyRecap(recapEntries, 2026, 9, recapOptions());
+  assertEqual([recap.workouts, recap.workoutsPrevious], [4, 2], "workout days, this month and last:");
+  assertEqual(recap.sets, 6, "sets (the warm-up is left out):");
+  assertEqual(recap.volumeLb, 5915, "weight lifted:");
+  assertEqual(recap.topGroup, { group: "Legs", sets: 3 }, "most trained:");
+  // Squat and Barbell Row beat an earlier top weight; Bench Press had no earlier session, so it is not a record.
+  assertEqual(recap.records.map((r) => [r.exercise, r.weight, r.previous]), [["Squat", 225, 200], ["Barbell Row", 105, 100]], "new top weights, biggest gain first:");
+  assertEqual([recap.improved.exercise, recap.improved.percent], ["Squat", 12.5], "improved most:");
+  assertEqual([recap.goalWeeks, recap.bodyweight], [null, null], "no goal and no weigh-ins:");
+});
+
+test("the monthly recap counts goal weeks that start in the month, only once they have started, and reads bodyweight", () => {
+  const goal2 = Logic.monthlyRecap(recapEntries, 2026, 9, recapOptions({ goal: 2 }));
+  // Weeks starting on Mondays 5, 12, 19 and 26 October: the first two had two workout days (the warm-up day does not count).
+  assertEqual(goal2.goalWeeks, { done: 2, total: 4 }, "goal weeks in October:");
+  const november = [{ id: "n1", date: "2026-11-03", exercise: "Squat", weight: 100, reps: 5 }, { id: "n2", date: "2026-11-20", exercise: "Squat", weight: 100, reps: 5 }];
+  const partial = Logic.monthlyRecap(november, 2026, 10, recapOptions({ goal: 1 }));
+  assertEqual(partial.goalWeeks, { done: 1, total: 2 }, "Mondays 2 and 9 November have started; the 16th has not:");
+  assertEqual(partial.workouts, 1, "a day after today counts for nothing:");
+  const weights = [{ date: "2026-10-01", weight: 180 }, { date: "2026-10-28", weight: 178 }, { date: "2026-09-30", weight: 181 }];
+  assertEqual(Logic.monthlyRecap(recapEntries, 2026, 9, recapOptions({ bodyweights: weights })).bodyweight, { from: 180, to: 178, count: 2 }, "October's weigh-ins:");
+  const empty = Logic.monthlyRecap(recapEntries, 2026, 7, recapOptions());
+  assertEqual([empty.workouts, empty.sets, empty.records, empty.topGroup, empty.improved], [0, 0, [], null, null], "a month with nothing:");
+});
+
 // ---------- Saved data and helpers ----------
 
 test("old '3 sets of 8' entries are split into separate sets", () => {
@@ -1581,7 +1624,7 @@ test("Progress opens as a dashboard: plateau check, exercise chart and cards tha
   try {
     const tab = showTab(app, "progress");
     const cards = [...tab.querySelectorAll(".dash-card")];
-    if (cards.length !== 6) throw new Error(`expected 6 dashboard cards, found ${cards.length}`);
+    if (cards.length !== 7) throw new Error(`expected 7 dashboard cards, found ${cards.length}`);
     if ([...tab.querySelectorAll(".detail-panel")].some((panel) => panel.getClientRects().length > 0)) throw new Error("no panel should show until its card is tapped");
     const stat = (name) => app.doc.getElementById(`dash-stat-${name}`).textContent;
     if (!/lb/.test(stat("body"))) throw new Error(`the Bodyweight card should show the latest weight, but reads "${stat("body")}"`);
@@ -1590,8 +1633,9 @@ test("Progress opens as a dashboard: plateau check, exercise chart and cards tha
     const chart = tab.querySelector("#exercise-chart svg").getBoundingClientRect();
     if (chart.bottom > 812 * 1.5) throw new Error(`the exercise chart ends ${Math.round(chart.bottom)}px down; it should be near the top`);
     const screens = app.doc.documentElement.scrollHeight / 812;
-    // 2.4 rather than 2.2 since the app moved to one evenly spaced font, which wraps long lines a little sooner.
-    if (screens > 2.4) throw new Error(`Progress is ${screens.toFixed(1)} screens tall; it used to be about 3.3`);
+    // 2.4 rather than 2.2 since the app moved to one evenly spaced font, which wraps long lines a little sooner;
+    // 2.7 since the Monthly recap added a seventh card.
+    if (screens > 2.7) throw new Error(`Progress is ${screens.toFixed(1)} screens tall; it used to be about 3.3`);
     // Tapping Bodyweight shows its form and chart in place of the dashboard, and Back returns.
     cards.find((card) => card.dataset.panel === "body").click();
     const panel = app.doc.getElementById("panel-body");
@@ -2708,6 +2752,68 @@ test("the set that reaches the weekly goal says so, once", async () => {
     logSetInApp(app, "Bench Press", 100, 8);
     if (doc.getElementById("toast").innerText.includes("Weekly goal reached")) throw new Error("the goal was announced twice");
     if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("the monthly recap panel shows this month, steps back to last month, and can be shared", async () => {
+  const now = new Date();
+  const lastMonthDay = Logic.toDateString(new Date(now.getFullYear(), now.getMonth() - 1, 15));
+  const data = screenTestData();
+  data.entries = [...setsOn(lastMonthDay, "Bench Press", 2, "last"), ...setsOn(daysAgo(0), "Bench Press", 3, "now")];
+  // Last month's sets at 100 lb, this month's at 110 lb.
+  for (const entry of data.entries) entry.weight = entry.id.startsWith("last") ? 100 : 110;
+  data.weeklyGoal = null;
+  const app = await openApp({ data });
+  try {
+    const doc = app.doc;
+    const byId = (id) => doc.getElementById(id);
+    const monthName = (date) => new Intl.DateTimeFormat("en", { month: "long", year: "numeric" }).format(date);
+    const lines = () => Object.fromEntries([...doc.querySelectorAll("#recap-list li")].map((li) => [li.querySelector("span").textContent, li.querySelector("strong").textContent]));
+    showTab(app, "progress");
+    assertEqual(byId("dash-stat-recap").innerText.trim(), "Workouts: 1", "the card:");
+    doc.querySelector('#progress-home .dash-card[data-panel="recap"]').click();
+    assertEqual(byId("recap-title").textContent, monthName(now), "starts on this month:");
+    assertEqual(lines()["Workouts"], "1 (last month: 1)");
+    assertEqual(lines()["Sets"], "3");
+    assertEqual(lines()["New records"], "Bench Press 110 lb", "a new top weight over last month's 100:");
+    assertEqual(lines()["Improved most"], "Bench Press +10% (100 to 110 lb)");
+    assertEqual(lines()["Most trained"], "Chest (3 sets)");
+    if (!byId("recap-next").disabled) throw new Error("there is no month after this one");
+    if (byId("recap-prev").disabled) throw new Error("last month has a workout, so the back arrow should work");
+
+    // Sharing sends the same lines under a heading.
+    const shared = [];
+    Object.defineProperty(app.win.navigator, "share", { configurable: true, value: async (payload) => shared.push(payload.text) });
+    byId("recap-share").click();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    if (!shared[0] || !shared[0].startsWith(`Recap: ${monthName(now)}`) || !shared[0].includes("Workouts: 1 (last month: 1)")) throw new Error(`the shared text reads "${shared[0]}"`);
+
+    byId("recap-prev").click();
+    assertEqual(byId("recap-title").textContent, monthName(new Date(now.getFullYear(), now.getMonth() - 1, 1)), "last month:");
+    assertEqual([lines()["Workouts"], lines()["Sets"], lines()["New records"]], ["1 (last month: 0)", "2", "None"], "last month's numbers:");
+    if (!byId("recap-prev").disabled) throw new Error("last month is the first month with a workout, so there is nothing before it");
+    byId("recap-next").click();
+    assertEqual(byId("recap-title").textContent, monthName(now), "forward again:");
+    if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("a month with no workouts says so instead of showing zeros, and has nothing to share", async () => {
+  const data = screenTestData();
+  data.entries = setsOn(Logic.toDateString(new Date(new Date().getFullYear(), new Date().getMonth() - 2, 10)), "Bench Press", 3, "old");
+  const app = await openApp({ data });
+  try {
+    const doc = app.doc;
+    showTab(app, "progress");
+    if (doc.getElementById("dash-stat-recap").innerText.trim() !== "") throw new Error("a month with no workouts should leave the card's line empty");
+    doc.querySelector('#progress-home .dash-card[data-panel="recap"]').click();
+    if (!isShown(doc.getElementById("recap-empty")) || !doc.getElementById("recap-empty").innerText.includes("No workouts logged in")) throw new Error("the empty month should say so");
+    if (doc.querySelectorAll("#recap-list li").length) throw new Error("no lines should show for an empty month");
+    if (isShown(doc.getElementById("recap-share"))) throw new Error("there is nothing to share");
   } finally {
     closeApp(app);
   }

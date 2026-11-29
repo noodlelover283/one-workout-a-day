@@ -1042,6 +1042,71 @@ const Logic = (() => {
       .map(({ group, counts }) => ({ group, sets: counts[counts.length - 2] }));
   }
 
+  // ---------- Monthly recap ----------
+
+  // The month's numbers for the recap (`month` counts from 0, like a Date): workout days (and last month's),
+  // working sets, weight lifted in pounds, the exercises that set a new top weight, the most-trained muscle
+  // group, the exercise that gained the most (as a percent), how many weeks starting in the month reached the
+  // goal, and the first and last bodyweight. Days after `today` count for nothing, and so do warm-ups. A new
+  // top weight needs an earlier session of the exercise to beat, as everywhere else in the app.
+  function monthlyRecap(entries, year, month, { muscleOf, weekStart, goal, bodyweights, today }) {
+    const working = workingSets(entries).filter((entry) => entry.date <= today);
+    const first = toDateString(new Date(year, month, 1));
+    const next = toDateString(new Date(year, month + 1, 1));
+    const previous = toDateString(new Date(year, month - 1, 1));
+    const inMonth = working.filter((entry) => entry.date >= first && entry.date < next);
+    const daysOf = (list) => new Set(list.map((entry) => entry.date));
+
+    const setsByGroup = {};
+    for (const entry of inMonth) {
+      const group = muscleOf(entry.exercise);
+      if (group) setsByGroup[group] = (setsByGroup[group] || 0) + 1;
+    }
+    const topGroup = MUSCLE_GROUPS.reduce((best, group) => (setsByGroup[group] > (best ? best.sets : 0) ? { group, sets: setsByGroup[group] } : best), null);
+
+    const topBefore = new Map();
+    for (const entry of working) {
+      if (entry.date < first && entry.weight > 0 && !(topBefore.get(entry.exercise) >= entry.weight)) topBefore.set(entry.exercise, entry.weight);
+    }
+    const topInMonth = new Map();
+    for (const entry of inMonth) {
+      if (entry.weight > 0 && !(topInMonth.get(entry.exercise) >= entry.weight)) topInMonth.set(entry.exercise, entry.weight);
+    }
+    const records = [...topInMonth]
+      .filter(([exercise, weight]) => topBefore.has(exercise) && weight > topBefore.get(exercise))
+      .map(([exercise, weight]) => ({ exercise, weight, previous: topBefore.get(exercise), percent: ((weight - topBefore.get(exercise)) / topBefore.get(exercise)) * 100 }))
+      .sort((a, b) => b.percent - a.percent || a.exercise.localeCompare(b.exercise));
+
+    // Calendar weeks that start inside the month (and have started), and how many of them reached the goal.
+    let goalWeeks = null;
+    if (goal) {
+      const workoutDays = daysOf(working);
+      let done = 0;
+      let total = 0;
+      for (let date = first; date < next && date <= today; date = toDateString(new Date(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8)) + 1))) {
+        if (weekStartOf(date, weekStart) !== date) continue;
+        const [y, m, d] = date.split("-").map(Number);
+        const days = Array.from({ length: 7 }, (_, i) => toDateString(new Date(y, m - 1, d + i))).filter((day) => workoutDays.has(day)).length;
+        total += 1;
+        if (days >= goal) done += 1;
+      }
+      if (total > 0) goalWeeks = { done, total };
+    }
+
+    const weights = bodyweights.filter((entry) => entry.date >= first && entry.date < next && entry.date <= today).sort((a, b) => a.date.localeCompare(b.date));
+    return {
+      workouts: daysOf(inMonth).size,
+      workoutsPrevious: daysOf(working.filter((entry) => entry.date >= previous && entry.date < first)).size,
+      sets: inMonth.length,
+      volumeLb: inMonth.reduce((sum, entry) => sum + entry.weight * entry.reps, 0),
+      records,
+      improved: records.length > 0 ? records[0] : null,
+      topGroup,
+      goalWeeks,
+      bodyweight: weights.length > 0 ? { from: weights[0].weight, to: weights[weights.length - 1].weight, count: weights.length } : null,
+    };
+  }
+
   // Can the app open with no connection? It needs a browser that allows offline use, an active service
   // worker, and the app's files saved by it. Returns the end of a message key: "unavailable", "ready"
   // or "notReady" (everything is fine, but the files have not been saved yet).
@@ -1994,6 +2059,7 @@ const Logic = (() => {
     ditherDots,
     weeklyVolume,
     lowVolumeGroups,
+    monthlyRecap,
     personalRecords,
     NEW_RECORD_DAYS,
     VOLUME_RANGE,

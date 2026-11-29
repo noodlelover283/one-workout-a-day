@@ -1633,9 +1633,12 @@ function showFocusSummary() {
   saveFocus();
 }
 
-// Sends the summary as text through the phone's share sheet, or copies it where there is none.
-async function onFocusShare() {
-  const text = focus.summaryText;
+function onFocusShare() {
+  return shareText(focus.summaryText);
+}
+
+// Sends text through the phone's share sheet, or copies it where there is none.
+async function shareText(text) {
   try {
     if (navigator.share) {
       await navigator.share({ text });
@@ -3563,6 +3566,96 @@ function onApplyAdjustment(change) {
   showToast(t("toast.adjustApplied", { change: signed(change, Math.abs(change)) }));
 }
 
+// ---------- Monthly recap ----------
+
+// The month the recap panel shows, as { year, month } (month counts from 0); set when the panel opens.
+let recapMonth = null;
+
+function currentMonth() {
+  const now = new Date();
+  return { year: now.getFullYear(), month: now.getMonth() };
+}
+
+const monthRecap = ({ year, month }) =>
+  Logic.monthlyRecap(state.entries, year, month, {
+    muscleOf,
+    weekStart: weekStartDay(),
+    goal: state.weeklyGoal,
+    bodyweights: state.bodyweights,
+    today: today(),
+  });
+
+// The recap as [label, value] pairs in the language shown, for the panel and for sharing.
+function recapLines(recap) {
+  const unit = state.unit;
+  const weight = (lb) => `${Logic.formatWeight(lb, unit)}`;
+  const records = recap.records.slice(0, 3).map((r) => `${exerciseLabel(r.exercise)} ${weight(r.weight)} ${unit}`);
+  if (recap.records.length > 3) records.push(t("recap.recordsMore", { n: recap.records.length - 3 }));
+  const lines = [
+    [t("recap.workouts"), t("recap.workoutsValue", { count: recap.workouts, prev: recap.workoutsPrevious })],
+    [t("recap.sets"), String(recap.sets)],
+    [t("recap.volume"), `${Number(weight(recap.volumeLb)).toLocaleString(I18n.locale())} ${unit}`],
+    [t("recap.records"), records.length > 0 ? records.join(", ") : t("recap.recordsNone")],
+  ];
+  if (recap.topGroup) {
+    lines.push([t("recap.topGroup"), t("recap.topGroupValue", { group: muscleLabel(recap.topGroup.group), sets: setsCountText(recap.topGroup.sets) })]);
+  }
+  if (recap.improved) {
+    const { exercise, percent, previous, weight: top } = recap.improved;
+    lines.push([t("recap.improved"), t("recap.improvedValue", { exercise: exerciseLabel(exercise), percent: percent.toFixed(percent < 10 ? 1 : 0), from: weight(previous), to: weight(top), unit })]);
+  }
+  if (recap.goalWeeks) lines.push([t("recap.goalWeeks"), t("recap.goalWeeksValue", recap.goalWeeks)]);
+  if (recap.bodyweight) {
+    const { from, to, count } = recap.bodyweight;
+    const change = `${to >= from ? "+" : "−"}${Logic.formatWeight(Math.abs(to - from), unit)}`;
+    lines.push([t("recap.bodyweight"), count > 1 ? t("recap.bodyweightChange", { change, unit, from: weight(from), to: weight(to) }) : `${weight(to)} ${unit}`]);
+  }
+  return lines;
+}
+
+function recapMonthName() {
+  return new Intl.DateTimeFormat(I18n.locale(), { month: "long", year: "numeric" }).format(new Date(recapMonth.year, recapMonth.month, 1));
+}
+
+// The month's recap with arrows to step between months: back as far as the first month with a workout,
+// forward to this month.
+function renderRecap() {
+  if (!recapMonth) recapMonth = currentMonth();
+  const name = recapMonthName();
+  $("recap-title").textContent = name;
+  const recap = monthRecap(recapMonth);
+  const now = currentMonth();
+  const dates = workingEntries().map((entry) => entry.date).sort();
+  const earliest = dates.length > 0 ? { year: Number(dates[0].slice(0, 4)), month: Number(dates[0].slice(5, 7)) - 1 } : now;
+  const index = ({ year, month }) => year * 12 + month;
+  $("recap-prev").disabled = index(recapMonth) <= index(earliest);
+  $("recap-next").disabled = index(recapMonth) >= index(now);
+  const empty = recap.workouts === 0;
+  $("recap-empty").classList.toggle("hidden", !empty);
+  $("recap-empty").textContent = empty ? t("recap.empty", { month: name }) : "";
+  $("recap-share").classList.toggle("hidden", empty);
+  $("recap-list").replaceChildren(
+    ...(empty
+      ? []
+      : recapLines(recap).map(([label, value]) => {
+          const item = el("li");
+          item.append(el("span", "", label), el("strong", "", value));
+          return item;
+        }))
+  );
+}
+
+function showRecapMonth(change) {
+  const shifted = new Date(recapMonth.year, recapMonth.month + change, 1);
+  recapMonth = { year: shifted.getFullYear(), month: shifted.getMonth() };
+  renderRecap();
+}
+
+function onRecapShare() {
+  const lines = recapLines(monthRecap(recapMonth)).map(([label, value]) => `${label}: ${value}`);
+  return shareText([t("recap.shareHeading", { month: recapMonthName() }), ...lines].join("\n"));
+}
+
 // ---------- Progress dashboard ----------
 
 // One short line on each card, so the Progress tab shows how you are doing before you open anything.
@@ -3577,6 +3670,9 @@ function dashboardStats() {
   // Groups under the band last week matter more than this week's count, which is still growing.
   const lowCount = Logic.lowVolumeGroups(groups).length;
   if (lowCount > 0) stats.volume = t("volume.lowCard", { low: Logic.VOLUME_RANGE.low, count: lowCount });
+  const thisMonth = currentMonth();
+  const monthWorkouts = monthRecap(thisMonth).workouts;
+  if (monthWorkouts > 0) stats.recap = t("recap.cardStat", { count: monthWorkouts });
   const bodyweight = Logic.latestBodyweight(state.bodyweights);
   if (bodyweight !== null) stats.body = `${Logic.formatWeight(bodyweight, unit)} ${unit}`;
   if (state.sex && bodyweight !== null) {
@@ -3608,7 +3704,9 @@ function showPanel(tab, name) {
 }
 
 function showProgressPanel(name) {
+  if (name === "recap") recapMonth = currentMonth();
   showPanel("progress", name);
+  if (name === "recap") renderRecap();
   if (name === null) renderDashboardCards();
 }
 
@@ -3625,6 +3723,7 @@ function closePanel(tab) {
 
 function renderProgress() {
   renderDashboardCards();
+  renderRecap();
   renderPlateaus();
   renderVolume();
   renderRecords();
@@ -3969,6 +4068,9 @@ function init() {
   $("focus-finish").addEventListener("click", showFocusSummary);
   $("focus-swap").addEventListener("click", () => openFocusPicker("swap"));
   $("focus-search").addEventListener("input", renderFocusPicker);
+  $("recap-prev").addEventListener("click", () => showRecapMonth(-1));
+  $("recap-next").addEventListener("click", () => showRecapMonth(1));
+  $("recap-share").addEventListener("click", onRecapShare);
   $("program-add").addEventListener("click", onProgramAdd);
   $("program-form").addEventListener("submit", onProgramSubmit);
   $("program-restart").addEventListener("click", onProgramRestart);

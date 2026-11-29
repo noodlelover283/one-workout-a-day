@@ -141,6 +141,10 @@ textarea { min-height: 80px; resize: vertical; }
 .record-row .hint { margin: 2px 0 0; }
 .volume-row { margin-top: 12px; }
 .volume-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.recap-list { margin: 12px 0 0; padding: 0; list-style: none; }
+.recap-list li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.recap-list li span { color: var(--muted); }
+.recap-list li strong { text-align: end; }
 .volume-head .hint { margin: 0; }
 .volume-flag { color: var(--warn); font-weight: 600; }
 .volume-row .volume-flag { margin: 2px 0 0; font-size: 0.85rem; }

@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="style.css?v=6955dccbe0">
+  <link rel="stylesheet" href="style.css?v=6fd6ade18d">
 </head>
 <body>
   <!-- Opening screen: a pixel bar fills in, then the whole thing fades away by itself (CSS only). -->
@@ -442,6 +442,11 @@
           <strong data-i18n="records.heading">Personal records</strong>
           <span class="dash-stat" id="dash-stat-records"></span>
         </button>
+        <button type="button" class="dash-card" data-panel="recap" aria-controls="panel-recap">
+          <span class="fold-icon" aria-hidden="true">📅</span>
+          <strong data-i18n="recap.title">Monthly recap</strong>
+          <span class="dash-stat" id="dash-stat-recap"></span>
+        </button>
         <button type="button" class="dash-card" data-panel="volume" aria-controls="panel-volume">
           <span class="fold-icon" aria-hidden="true">📊</span>
           <strong data-i18n="volume.heading">Weekly volume</strong>
@@ -480,6 +485,19 @@
         <div class="panel-title"><span class="fold-icon" aria-hidden="true">🏆</span><h2 id="panel-records-title" data-i18n="records.heading">Personal records</h2></div>
         <p class="hint" data-i18n="records.hint">Your heaviest weight for each exercise, newest records first. The date is the first time you lifted that weight.</p>
         <div id="records-list"></div>
+      </section>
+
+      <section id="panel-recap" class="detail-panel hidden" aria-labelledby="panel-recap-title">
+        <button type="button" class="link panel-back" data-i18n="progress.back">Back to Progress</button>
+        <div class="panel-title"><span class="fold-icon" aria-hidden="true">📅</span><h2 id="panel-recap-title" data-i18n="recap.title">Monthly recap</h2></div>
+        <div class="calendar-nav">
+          <button type="button" id="recap-prev" class="secondary" data-i18n-aria="calendar.prev" aria-label="Previous month">&lsaquo;</button>
+          <strong id="recap-title" aria-live="polite"></strong>
+          <button type="button" id="recap-next" class="secondary" data-i18n-aria="calendar.next" aria-label="Next month">&rsaquo;</button>
+        </div>
+        <p id="recap-empty" class="empty hidden"></p>
+        <ul id="recap-list" class="recap-list"></ul>
+        <button type="button" id="recap-share" class="secondary" data-i18n="recap.share">Share recap</button>
       </section>
 
       <section id="panel-volume" class="detail-panel fold-volume hidden" aria-labelledby="panel-volume-title">
@@ -781,17 +799,17 @@
     </div>
   </div>
 
-  <script src="i18n.js?v=6955dccbe0"></script>
-  <script src="lang-en.js?v=6955dccbe0"></script>
-  <script src="lang-es.js?v=6955dccbe0"></script>
-  <script src="lang-zh.js?v=6955dccbe0"></script>
-  <script src="lang-hi.js?v=6955dccbe0"></script>
-  <script src="lang-ar.js?v=6955dccbe0"></script>
-  <script src="lang-fr.js?v=6955dccbe0"></script>
-  <script src="lang-pt.js?v=6955dccbe0"></script>
-  <script src="lang-ru.js?v=6955dccbe0"></script>
-  <script src="strength-data.js?v=6955dccbe0"></script>
-  <script src="logic.js?v=6955dccbe0"></script>
-  <script src="app.js?v=6955dccbe0"></script>
+  <script src="i18n.js?v=6fd6ade18d"></script>
+  <script src="lang-en.js?v=6fd6ade18d"></script>
+  <script src="lang-es.js?v=6fd6ade18d"></script>
+  <script src="lang-zh.js?v=6fd6ade18d"></script>
+  <script src="lang-hi.js?v=6fd6ade18d"></script>
+  <script src="lang-ar.js?v=6fd6ade18d"></script>
+  <script src="lang-fr.js?v=6fd6ade18d"></script>
+  <script src="lang-pt.js?v=6fd6ade18d"></script>
+  <script src="lang-ru.js?v=6fd6ade18d"></script>
+  <script src="strength-data.js?v=6fd6ade18d"></script>
+  <script src="logic.js?v=6fd6ade18d"></script>
+  <script src="app.js?v=6fd6ade18d"></script>
 </body>
 </html>
