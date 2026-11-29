@@ -2227,6 +2227,10 @@ function renderVolume() {
     $("volume-groups").replaceChildren(el("p", "empty", t("volume.empty")));
     return;
   }
+  // Groups that were under the band last week are marked, and said so once above the rows.
+  const lowGroups = new Map(Logic.lowVolumeGroups(groups).map(({ group, sets }) => [group, sets]));
+  $("volume-low-hint").textContent = t("volume.lowHint", { low });
+  $("volume-low-hint").classList.toggle("hidden", lowGroups.size === 0);
   // One scale for every group, so the bars can be compared between groups.
   const scale = Math.max(high, ...groups.flatMap((g) => g.counts));
   $("volume-groups").replaceChildren(
@@ -2249,7 +2253,9 @@ function renderVolume() {
         el("span", "hint", t("volume.thisWeek", { sets: setsCountText(counts[counts.length - 1]) }))
       );
       const row = el("div", "volume-row");
-      row.append(head, bars);
+      row.append(head);
+      if (lowGroups.has(group)) row.append(el("p", "volume-flag", t("volume.lowRow", { sets: setsCountText(lowGroups.get(group)), low })));
+      row.append(bars);
       return row;
     })
   );
@@ -3538,6 +3544,9 @@ function dashboardStats() {
   const { groups } = Logic.weeklyVolume(workingEntries(), muscleOf, today(), weekStartDay());
   const setsThisWeek = groups.reduce((sum, g) => sum + g.counts[g.counts.length - 1], 0);
   if (groups.length > 0) stats.volume = t("volume.thisWeek", { sets: setsCountText(setsThisWeek) });
+  // Groups under the band last week matter more than this week's count, which is still growing.
+  const lowCount = Logic.lowVolumeGroups(groups).length;
+  if (lowCount > 0) stats.volume = t("volume.lowCard", { low: Logic.VOLUME_RANGE.low, count: lowCount });
   const bodyweight = Logic.latestBodyweight(state.bodyweights);
   if (bodyweight !== null) stats.body = `${Logic.formatWeight(bodyweight, unit)} ${unit}`;
   if (state.sex && bodyweight !== null) {

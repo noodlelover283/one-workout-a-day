@@ -289,6 +289,26 @@ test("every starter program uses only built-in exercises, has real targets, and 
   }
 });
 
+test("a muscle group is marked low when it was trained before this week but ended last week under the band", () => {
+  // counts[7] is this week, which is not over yet; counts[6] is last week.
+  const groups = [
+    { group: "Legs", counts: [0, 0, 0, 10, 10, 8, 6, 0] },
+    { group: "Chest", counts: [0, 0, 0, 0, 12, 12, 12, 2] },
+    { group: "Back", counts: [0, 0, 0, 0, 0, 0, 0, 5] },
+    { group: "Core", counts: [0, 0, 0, 0, 0, 0, 0, 0] },
+    { group: "Arms", counts: [3, 0, 0, 0, 0, 0, 0, 0] },
+    { group: "Shoulders", counts: [0, 0, 0, 0, 0, 0, 10, 0] },
+    { group: "Other", counts: [0, 0, 0, 0, 0, 0, 9, 0] },
+  ];
+  assertEqual(
+    Logic.lowVolumeGroups(groups),
+    [{ group: "Legs", sets: 6 }, { group: "Arms", sets: 0 }, { group: "Other", sets: 9 }],
+    "low last week, in order:"
+  );
+  assertEqual(Logic.lowVolumeGroups([{ group: "Legs", counts: [3] }]), [], "one week of data is nothing to compare:");
+  assertEqual(Logic.lowVolumeGroups([]), []);
+});
+
 // ---------- Saved data and helpers ----------
 
 test("old '3 sets of 8' entries are split into separate sets", () => {
@@ -1535,7 +1555,8 @@ test("Progress opens as a dashboard: plateau check, exercise chart and cards tha
     if ([...tab.querySelectorAll(".detail-panel")].some((panel) => panel.getClientRects().length > 0)) throw new Error("no panel should show until its card is tapped");
     const stat = (name) => app.doc.getElementById(`dash-stat-${name}`).textContent;
     if (!/lb/.test(stat("body"))) throw new Error(`the Bodyweight card should show the latest weight, but reads "${stat("body")}"`);
-    if (!/this week/i.test(stat("volume"))) throw new Error(`the Weekly volume card should show this week's sets, but reads "${stat("volume")}"`);
+    // The card shows the groups that were under the band last week, or else this week's sets.
+    if (!/this week|last week/i.test(stat("volume"))) throw new Error(`the Weekly volume card should show the groups under the band or this week's sets, but reads "${stat("volume")}"`);
     const chart = tab.querySelector("#exercise-chart svg").getBoundingClientRect();
     if (chart.bottom > 812 * 1.5) throw new Error(`the exercise chart ends ${Math.round(chart.bottom)}px down; it should be near the top`);
     const screens = app.doc.documentElement.scrollHeight / 812;
@@ -2545,6 +2566,57 @@ test("an exercise never logged before suggests the empty bar for a barbell lift,
     assertEqual(byId("focus-weight").value, "45", "focused mode starts at the empty bar:");
     if (!byId("focus-suggestion").innerText.includes("empty bar")) throw new Error(`focused mode says "${byId("focus-suggestion").innerText}"`);
     if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+});
+
+// A number of sets of one exercise on one day, for the weekly volume tests.
+function setsOn(date, exercise, count, tag) {
+  return Array.from({ length: count }, (_, n) => ({ id: `${tag}-${n}`, date, exercise, weight: 100, reps: 8 }));
+}
+
+test("a muscle group that ended last week under the band is marked on the Weekly volume panel and counted on its card", async () => {
+  const data = screenTestData();
+  data.entries = [
+    ...setsOn(daysAgo(7), "Bench Press", 12, "chest"),
+    ...setsOn(daysAgo(14), "Squat", 8, "legs-old"),
+    ...setsOn(daysAgo(7), "Squat", 4, "legs"),
+    ...setsOn(daysAgo(140), "Lat Pulldown", 5, "back-long-ago"),
+    ...setsOn(daysAgo(0), "Bicep Curl", 3, "arms-today"),
+  ];
+  const app = await openApp({ data });
+  try {
+    const doc = app.doc;
+    showTab(app, "progress");
+    assertEqual(doc.getElementById("dash-stat-volume").innerText.trim(), "Groups under 10 sets last week: 1", "the card:");
+    doc.querySelector('#progress-home .dash-card[data-panel="volume"]').click();
+    const row = (group) => [...doc.querySelectorAll("#volume-groups .volume-row")].find((node) => node.querySelector("strong").innerText.trim() === group);
+    const flag = (group) => row(group).querySelector(".volume-flag");
+    if (!flag("Legs")) throw new Error("Legs ended last week on 4 sets and should be marked");
+    assertEqual(flag("Legs").innerText.trim(), "Last week: 4 sets, under 10", "the mark:");
+    // Chest hit 12; Arms was only trained this week; Back was last trained far outside the weeks shown.
+    for (const group of ["Chest", "Arms", "Back"]) {
+      if (row(group) && flag(group)) throw new Error(`${group} should not be marked`);
+    }
+    if (!isShown(doc.getElementById("volume-low-hint"))) throw new Error("the panel should explain the orange marks");
+    if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("with nothing under the band last week, or only this week's sets, nothing is marked and the card shows this week's sets", async () => {
+  const data = screenTestData();
+  data.entries = setsOn(daysAgo(0), "Bench Press", 3, "today");
+  const app = await openApp({ data });
+  try {
+    const doc = app.doc;
+    showTab(app, "progress");
+    if (!doc.getElementById("dash-stat-volume").innerText.includes("3 sets this week")) throw new Error(`the card reads "${doc.getElementById("dash-stat-volume").innerText}"`);
+    doc.querySelector('#progress-home .dash-card[data-panel="volume"]').click();
+    if (doc.querySelector("#volume-groups .volume-flag")) throw new Error("a first week should not be judged");
+    if (isShown(doc.getElementById("volume-low-hint"))) throw new Error("no marks, so no explanation");
   } finally {
     closeApp(app);
   }

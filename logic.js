@@ -1024,6 +1024,16 @@ const Logic = (() => {
     return { weeks, groups: MUSCLE_GROUPS.filter((group) => byGroup[group]).map((group) => byGroup[group]) };
   }
 
+  // The muscle groups that fell under the low end of the band last week: from `weeklyVolume`'s groups, those
+  // trained before this week (within the weeks shown) whose last finished week had fewer sets than
+  // VOLUME_RANGE.low. This week is left out, since it is not over. A group first trained this week, or not
+  // trained within the weeks shown, is never marked. Returns [{ group, sets }] in the same order.
+  function lowVolumeGroups(groups) {
+    return groups
+      .filter(({ counts }) => counts.length >= 2 && counts.slice(0, -1).some((count) => count > 0) && counts[counts.length - 2] < VOLUME_RANGE.low)
+      .map(({ group, counts }) => ({ group, sets: counts[counts.length - 2] }));
+  }
+
   // Can the app open with no connection? It needs a browser that allows offline use, an active service
   // worker, and the app's files saved by it. Returns the end of a message key: "unavailable", "ready"
   // or "notReady" (everything is fine, but the files have not been saved yet).
@@ -1962,6 +1972,7 @@ const Logic = (() => {
     weekAtAGlance,
     ditherDots,
     weeklyVolume,
+    lowVolumeGroups,
     personalRecords,
     NEW_RECORD_DAYS,
     VOLUME_RANGE,
