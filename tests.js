@@ -5721,4 +5721,135 @@ test("remembered foods fill in calories and protein, editing a food changes them
   }
 });
 
+// ---------- Supersets ----------
+
+test("superset pairs are neighbours that never overlap, and bad saved ones are dropped", () => {
+  assertEqual(Logic.sanitizeSupersets([0, 2], 4), [0, 2]);
+  assertEqual(Logic.sanitizeSupersets([1, 0, 1, 1], 3), [0], "overlapping pairs keep the first:");
+  assertEqual(Logic.sanitizeSupersets([3, -1, 0.5, "a", null], 4), [], "past the end, negative or not a number:");
+  assertEqual([Logic.sanitizeSupersets(undefined, 3), Logic.sanitizeSupersets("x", 3)], [[], []]);
+  assertEqual([Logic.supersetPartner([0], 0), Logic.supersetPartner([0], 1), Logic.supersetPartner([0], 2)], [1, 0, null]);
+});
+
+test("removing an exercise keeps only the pairs that are still neighbours", () => {
+  // Exercises A B C D E with pairs A+B and D+E.
+  assertEqual(Logic.keepSupersets([0, 3], [true, true, true, true, true]), [0, 3]);
+  assertEqual(Logic.keepSupersets([0, 3], [false, true, true, true, true]), [2], "A removed: B alone, D+E moves up:");
+  assertEqual(Logic.keepSupersets([0, 3], [true, true, false, true, true]), [0, 2], "C removed: pairs stay put:");
+  assertEqual(Logic.keepSupersets([1], [true, true, false, true]), [], "the pair's second exercise removed:");
+  assertEqual(Logic.keepSupersets([0], [true, false, false, true]), [], "two removed between would not make neighbours of a broken pair:");
+});
+
+test("renaming, merging or deleting an exercise keeps a routine's supersets on the right exercises", () => {
+  const data = () => ({
+    entries: [],
+    routines: [{ id: "r", name: "Push", exercises: ["Cabel Fly", "Bench Press", "Squat", "Row"], supersets: [0, 2] }],
+    customExercises: { "Cabel Fly": "Chest" },
+  });
+  assertEqual(Logic.renameExercise(data(), "Cabel Fly", "Cable Fly", "Chest").routines[0].supersets, [0, 2], "a plain rename changes nothing:");
+  assertEqual(Logic.deleteExercise(data(), "Cabel Fly").routines[0].supersets, [1], "Bench Press alone, Squat+Row moves up:");
+  assertEqual(Logic.deleteExercise(data(), "Squat").routines[0].supersets, [0], "Squat gone, so Row has no partner:");
+  const merged = { ...data(), routines: [{ id: "r", name: "Push", exercises: ["Cabel Fly", "Bench Press", "Cabel Fly", "Row"], supersets: [0, 2] }] };
+  assertEqual(Logic.renameExercise(merged, "Cabel Fly", "Bench Press", "Chest").routines[0].supersets, [], "merging two copies of one exercise breaks pairs it made:");
+});
+
+function supersetTestData(supersets = [0]) {
+  const data = screenTestData();
+  const target = { sets: 2, reps: 8 };
+  data.routines = [
+    { id: "r1", name: "Push", exercises: ["Bench Press", "Overhead Press", "Squat"], targets: { "Bench Press": target, "Overhead Press": target, "Squat": target }, supersets },
+  ];
+  data.rest = { seconds: 90, autoStart: true, sound: false };
+  return data;
+}
+
+test("the routine form pairs an exercise with the one below it, disables the neighbours, and saves the pairs", async () => {
+  const app = await openApp({ data: supersetTestData([]) });
+  try {
+    const doc = app.doc;
+    showTab(app, "routines");
+    doc.querySelector("#routine-list .dash-card").click();
+    const edit = [...doc.querySelectorAll("button")].find((b) => isShown(b) && b.innerText.trim() === "Edit");
+    if (!edit) throw new Error("the routine should offer Edit");
+    edit.click();
+    const boxes = () => [...doc.querySelectorAll("#routine-draft input[type=checkbox]")];
+    assertEqual(boxes().length, 2, "no box under the last exercise:");
+    boxes()[0].click();
+    assertEqual(boxes().map((b) => [b.checked, b.disabled]), [[true, false], [false, true]], "the next box is off while a pair uses it:");
+    doc.getElementById("routine-form").requestSubmit();
+    assertEqual(savedData(app).routines[0].supersets, [0], "saved:");
+    if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("in focused mode a superset goes to its partner without rest, then rests and comes back", async () => {
+  const app = await openApp({ data: supersetTestData() });
+  try {
+    const doc = app.doc;
+    const byId = (id) => doc.getElementById(id);
+    chooseDay(app, "2020-01-09");
+    byId("routine-select").value = "r1";
+    fireEvent(byId("routine-select"), "change");
+    byId("focus-start").click();
+    assertEqual(byId("focus-exercise").innerText.trim(), "Bench Press", "starts on the first of the pair:");
+    if (!byId("focus-superset").innerText.includes("Overhead Press")) throw new Error(`the screen should name the partner: "${byId("focus-superset").innerText}"`);
+    byId("focus-weight").value = "100";
+    byId("focus-reps").value = "8";
+    byId("focus-done").click();
+    assertEqual(byId("focus-exercise").innerText.trim(), "Overhead Press", "after the first set, the partner:");
+    if (isShown(byId("focus-rest"))) throw new Error("no rest between the two exercises of a superset");
+    byId("focus-weight").value = "60";
+    byId("focus-reps").value = "8";
+    byId("focus-done").click();
+    assertEqual(byId("focus-exercise").innerText.trim(), "Bench Press", "after both, back to the first:");
+    if (!isShown(byId("focus-rest"))) throw new Error("the rest should start once both have a set");
+    // Second round, then both are finished and the screen stays where it is.
+    byId("focus-done").click();
+    assertEqual(byId("focus-exercise").innerText.trim(), "Overhead Press", "round two, the partner again:");
+    byId("focus-done").click();
+    assertEqual(savedData(app).entries.filter((e) => e.date === "2020-01-09").length, 4, "four sets saved:");
+    if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("on the Log tab a superset picks the partner, skips the rest after the first set and says so", async () => {
+  const app = await openApp({ data: supersetTestData() });
+  try {
+    const doc = app.doc;
+    const byId = (id) => doc.getElementById(id);
+    chooseDay(app, "2020-01-09");
+    byId("routine-select").value = "r1";
+    fireEvent(byId("routine-select"), "change");
+    logSetInApp(app, "Bench Press", 100, 8);
+    assertEqual(byId("exercise").value, "Overhead Press", "the exercise box moves to the partner:");
+    if (isShown(byId("rest-banner"))) throw new Error("no rest after the first exercise of a superset");
+    if (!byId("toast").innerText.includes("Superset")) throw new Error(`the message reads "${byId("toast").innerText}"`);
+    logSetInApp(app, "Overhead Press", 60, 8);
+    assertEqual(byId("exercise").value, "Bench Press", "back to the first exercise:");
+    if (!isShown(byId("rest-banner"))) throw new Error("the rest should start after both");
+    if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("a routine without supersets still rests after every set", async () => {
+  const app = await openApp({ data: supersetTestData([]) });
+  try {
+    const doc = app.doc;
+    chooseDay(app, "2020-01-09");
+    doc.getElementById("routine-select").value = "r1";
+    fireEvent(doc.getElementById("routine-select"), "change");
+    logSetInApp(app, "Bench Press", 100, 8);
+    if (!isShown(doc.getElementById("rest-banner"))) throw new Error("rest should start after a normal set");
+    if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+});
+
 Promise.all(unfinished).then(showResults);

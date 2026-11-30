@@ -819,6 +819,8 @@ html.focus-open { overflow: hidden; }
 .starter-list li { padding: 12px 0; border-bottom: 1px solid var(--border); }
 .starter-list p { margin: 4px 0 8px; }
 .starter-list button { margin-top: 0; }
+.superset-check { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; }
+.superset-check input { width: auto; min-height: 0; }
 .feel-chips { display: flex; gap: 6px; margin-top: 8px; }
 /* The set's text column may shrink, and the buttons wrap on a long word, so a row never runs wider than the phone. */
 .entry > div:first-child { flex: 1; min-width: 0; }

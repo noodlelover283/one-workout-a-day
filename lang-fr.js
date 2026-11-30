@@ -589,6 +589,12 @@ I18n.register("fr", {
     "error.target": "Entrez à la fois un nombre de séries (1 à 20) et un nombre de répétitions (1 à 100), ou laissez les deux vides.",
     "routine.progressAria": "{name} : {count} séries sur {sets} enregistrées",
     "routines.targetHint": "Facultatif : donnez à un exercice un objectif, comme 3 séries de 8 répétitions. En démarrant la routine, vous verrez votre progression.",
+    "superset.withNext": "Superset avec l'exercice suivant",
+    "superset.withNextAria": "Superset de {exercise} avec l'exercice suivant",
+    "superset.formHint": "Cochez pour associer un exercice à celui du dessous : vous faites une série de chacun à tour de rôle, et le minuteur de repos attend que les deux soient faits.",
+    "superset.hint": "Superset avec {exercise} : une série de chaque, puis repos.",
+    "superset.next": "Superset : maintenant {exercise}.",
+    "superset.tag": "superset",
 
     "offline.notice": "Vous êtes hors connexion. Tout fonctionne toujours et vos données sont enregistrées sur cet appareil.",
 

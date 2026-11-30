@@ -587,6 +587,12 @@ I18n.register("zh", {
     "error.target": "请同时输入组数（1 到 20）和次数（1 到 100），或两者都留空。",
     "routine.progressAria": "{name}：已记录 {count}/{sets} 组",
     "routines.targetHint": "可选：为动作设定目标，例如 3 组 8 次。开始训练计划后会显示你的进度。",
+    "superset.withNext": "与下一个动作组成超级组",
+    "superset.withNextAria": "将{exercise}与下一个动作组成超级组",
+    "superset.formHint": "勾选后，该动作会与下面的动作配对：两个动作轮流各做一组，两组都完成后休息计时才开始。",
+    "superset.hint": "与{exercise}组成超级组：各做一组，然后休息。",
+    "superset.next": "超级组：现在做{exercise}。",
+    "superset.tag": "超级组",
 
     "offline.notice": "当前离线。所有功能仍可使用，你的数据保存在此设备上。",
 

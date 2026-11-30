@@ -81,9 +81,16 @@ function normalizeState(saved) {
   loaded.section = ["diet", "today"].includes(saved.section) ? saved.section : "workout";
   // Anyone with saved data from before the walkthrough existed counts as having seen it.
   loaded.tourDone = saved.tourDone !== false;
-  loaded.routines =loaded.routines.map((routine) =>
-    routine && Array.isArray(routine.exercises) ? { ...routine, targets: Logic.sanitizeTargets(routine.targets, routine.exercises) } : routine
-  );
+  loaded.routines = loaded.routines.map((routine) => {
+    if (!routine || !Array.isArray(routine.exercises)) return routine;
+    const cleaned = { ...routine, targets: Logic.sanitizeTargets(routine.targets, routine.exercises) };
+    if (routine.supersets !== undefined) {
+      const supersets = Logic.sanitizeSupersets(routine.supersets, routine.exercises.length);
+      if (supersets.length > 0) cleaned.supersets = supersets;
+      else delete cleaned.supersets;
+    }
+    return cleaned;
+  });
   loaded.entries = Logic.sanitizeEntryFeel(Logic.migrateEntries(loaded.entries));
   loaded.rest = { ...DEFAULT_REST, ...saved.rest };
   loaded.progression = {
@@ -488,6 +495,38 @@ function newEntryId() {
 // Saves one set (the weight in pounds) and everything that follows from it: the lists, the routine
 // chip, the rest timer and the message. Used by the Add set form, the Repeat button and focused workouts.
 // Returns the new set's id and whether it was a new weight record.
+// The routine being worked through: the one in focused mode, or the one chosen on the Log tab, with its exercises
+// for the day. Null when there is none.
+function routineInPlay(date) {
+  if (focus && !focusIsFree()) return { routine: focusRoutine(), slots: focusSlots() };
+  const routine = state.routines.find((r) => r.id === $("routine-select").value);
+  return routine ? { routine, slots: routineSlotsFor(routine, date) } : null;
+}
+
+// What a set of `exercise` means for a superset in the routine in play. Null when it is not in a superset.
+// While this exercise is ahead of its partner (and the partner still has sets to do) the next set is the
+// partner's, and there is no rest yet. Once the partner has caught up, it is time to rest and go back to the
+// first exercise of the pair that is not finished. Returns { partnerNext, goTo, exercise }: where to go next
+// (a position in the routine, or null to stay) and the exercise there.
+function supersetStep(date, exercise) {
+  const inPlay = routineInPlay(date);
+  if (!inPlay) return null;
+  const here = focus && !focusIsFree() ? focus.index : inPlay.slots.findIndex((slot) => slot.exercise === exercise);
+  const partner = here < 0 ? null : Logic.supersetPartner(inPlay.routine.supersets || [], here);
+  const partnerSlot = partner === null ? null : inPlay.slots[partner];
+  if (!partnerSlot || partnerSlot.exercise === exercise) return null;
+  const doneSets = Logic.workingSets(state.entries.filter((e) => e.date === date));
+  const count = (name) => doneSets.filter((e) => e.exercise === name).length;
+  // An exercise with no target is never finished, so its pair keeps alternating until you move on.
+  const finished = (slot) => {
+    const target = inPlay.routine.targets && inPlay.routine.targets[slot.original];
+    return Boolean(target) && Logic.routineProgress(doneSets, slot.exercise, target).done;
+  };
+  if (count(exercise) > count(partnerSlot.exercise) && !finished(partnerSlot)) return { partnerNext: true, goTo: partner, exercise: partnerSlot.exercise };
+  const next = [Math.min(here, partner), Math.max(here, partner)].find((index) => !finished(inPlay.slots[index]));
+  return { partnerNext: false, goTo: next === undefined ? null : next, exercise: next === undefined ? null : inPlay.slots[next].exercise };
+}
+
 function addSet(date, exercise, weight, reps) {
   const previousBest = Logic.bestWeight(workingEntries(), exercise);
   const id = newEntryId();
@@ -496,6 +535,7 @@ function addSet(date, exercise, weight, reps) {
   state.entries.push({ id, date, exercise, weight, reps, ...(inProgramDeload(exercise, date) ? { deload: true } : {}) });
   saveState();
   const advanced = syncProgram(date, exercise);
+  const superset = supersetStep(date, exercise);
   // The set that makes the goal's last workout day gets its own message.
   const goalReached = Boolean(state.weeklyGoal) && daysBefore < state.weeklyGoal && Logic.weekAtAGlance(state.entries, date, weekStartDay()).workouts >= state.weeklyGoal;
 
@@ -504,7 +544,8 @@ function addSet(date, exercise, weight, reps) {
   renderToday();
   justAddedEntryId = null;
   justLoggedExercise = null;
-  if (state.rest.autoStart) startRest(state.rest.seconds);
+  // In a superset the rest waits until the partner has had its set too.
+  if (state.rest.autoStart && !(superset && superset.partnerNext)) startRest(state.rest.seconds);
   const setNumber = workingEntries().filter((e) => e.date === date && e.exercise === exercise).length;
   const name = exerciseLabel(exercise);
   const record = Logic.isNewRecord(previousBest, weight);
@@ -516,10 +557,14 @@ function addSet(date, exercise, weight, reps) {
     showToast(t("program.workoutDone", { next: routineName(advanced.nextRoutineId) }));
   } else if (goalReached) {
     showToast(t("goal.reached", { n: state.weeklyGoal }));
+  } else if (superset && superset.partnerNext) {
+    showToast(t("superset.next", { exercise: exerciseLabel(superset.exercise) }));
   } else {
     showToast(t("toast.saved", { exercise: name, n: setNumber }));
   }
-  return { id, record };
+  // On the Log tab the exercise box follows the superset; focused mode follows it through the return value.
+  if (!focus && superset && superset.goTo !== null) pickRoutineExercise(superset.exercise);
+  return { id, record, goTo: superset ? superset.goTo : null };
 }
 
 // Saves one warm-up set. It is marked so it never counts toward records, volume or plateaus, and it
@@ -1662,6 +1707,10 @@ function renderFocus() {
   $("focus-swapped").textContent = swapped ? t("focus.swappedFor", { name: exerciseLabel(original) }) : "";
   $("focus-swapped").classList.toggle("hidden", !swapped);
   const advice = nextSetAdvice(exercise, focusDate());
+  const partnerIndex = routine ? Logic.supersetPartner(routine.supersets || [], focus.index) : null;
+  const partnerSlot = partnerIndex === null ? null : slots[partnerIndex];
+  $("focus-superset").textContent = partnerSlot ? t("superset.hint", { exercise: exerciseLabel(partnerSlot.exercise) }) : "";
+  $("focus-superset").classList.toggle("hidden", !partnerSlot);
   $("focus-deload").textContent = advice && advice.fromProgram ? t("program.deloadNote", { percent: Logic.DELOAD_PERCENT }) : "";
   $("focus-deload").classList.toggle("hidden", !(advice && advice.fromProgram));
   $("focus-suggestion").textContent = advice ? adviceText(advice) : firstTimeAdvice(exercise).text;
@@ -1724,10 +1773,12 @@ function onFocusDone() {
   const error = Logic.validateEntry(input);
   $("focus-error").textContent = errorText(error);
   if (error) return;
-  const { id, record } = addSet(focusDate(), exercise, Logic.toLb(input.weight, state.unit), input.reps);
+  const { id, record, goTo } = addSet(focusDate(), exercise, Logic.toLb(input.weight, state.unit), input.reps);
   focus.entryIds.push(id);
   if (record) focus.records += 1;
-  renderFocus();
+  // In a superset the screen moves to the partner, or back to the first of the pair after the rest.
+  if (goTo !== null) showFocusExercise(goTo);
+  else renderFocus();
 }
 
 function onFocusNext() {
@@ -1810,6 +1861,7 @@ async function keepScreenOn(on) {
 
 let draftExercises = [];
 let draftTargets = {}; // what is typed in each exercise's target boxes: { name: { sets, reps } }
+let draftSupersets = []; // the positions of the first exercise of each superset pair in the routine being edited
 let editingRoutineId = null;
 
 function allExerciseNames() {
@@ -1853,7 +1905,10 @@ function openRoutine(routine) {
   $("routine-view-title").textContent = routine.name;
   const targetOf = (exercise) => (routine.targets && routine.targets[exercise] ? ` ${routine.targets[exercise].sets}×${routine.targets[exercise].reps}` : "");
   $("routine-view-exercises").replaceChildren(
-    ...routine.exercises.map((exercise, index) => el("li", "entry", `${index + 1}. ${exerciseLabel(exercise)}${targetOf(exercise)}`))
+    ...routine.exercises.map((exercise, index) => {
+      const paired = Logic.supersetPartner(routine.supersets || [], index) !== null;
+      return el("li", "entry", `${index + 1}. ${exerciseLabel(exercise)}${targetOf(exercise)}${paired ? ` · ${t("superset.tag")}` : ""}`);
+    })
   );
   $("routine-view-start").onclick = () => {
     showTab("log");
@@ -1956,7 +2011,11 @@ function saveExerciseEdit(name, newName, group, barbell, errorNode) {
   state.exerciseNotes = result.exerciseNotes;
   state.barbellExercises = result.barbellExercises;
   // A routine being edited right now keeps its place, with the new name and no duplicate.
-  draftExercises = draftExercises.map((exercise) => (exercise === name ? result.newName : exercise)).filter((exercise, index, all) => all.indexOf(exercise) === index);
+  const renamedDraft = draftExercises.map((exercise) => (exercise === name ? result.newName : exercise));
+  setDraftExercises(
+    renamedDraft.filter((exercise, index, all) => all.indexOf(exercise) === index),
+    renamedDraft.map((exercise, index, all) => all.indexOf(exercise) === index)
+  );
   if (draftTargets[name]) {
     draftTargets[result.newName] = draftTargets[result.newName] || draftTargets[name];
     delete draftTargets[name];
@@ -1976,7 +2035,10 @@ function deleteCustomExercise(name) {
   state.customExercises = result.customExercises;
   state.exerciseNotes = result.exerciseNotes;
   state.barbellExercises = result.barbellExercises;
-  draftExercises = draftExercises.filter((exercise) => exercise !== name);
+  setDraftExercises(
+    draftExercises.filter((exercise) => exercise !== name),
+    draftExercises.map((exercise) => exercise !== name)
+  );
   delete draftTargets[name];
   saveState();
   renderAfterExerciseChange();
@@ -2001,6 +2063,29 @@ function renderRoutineFormText() {
   $("routine-save").textContent = editing ? t("routines.update") : t("routines.save");
 }
 
+// Changes the exercises being edited and keeps the superset pairs that still make sense: `keep` says, for each
+// exercise in the old list, whether it stays.
+function setDraftExercises(next, keep) {
+  draftSupersets = Logic.keepSupersets(draftSupersets, keep);
+  draftExercises = next;
+}
+
+// The tick box that pairs an exercise with the one below it. A pair cannot overlap another, so the boxes
+// next to a pair are off.
+function supersetCheck(index, exercise) {
+  const marked = draftSupersets.includes(index);
+  const box = Object.assign(el("input"), { type: "checkbox", checked: marked });
+  box.disabled = !marked && (draftSupersets.includes(index - 1) || draftSupersets.includes(index + 1));
+  box.setAttribute("aria-label", t("superset.withNextAria", { exercise: exerciseLabel(exercise) }));
+  box.addEventListener("change", () => {
+    draftSupersets = box.checked ? [...draftSupersets, index].sort((a, b) => a - b) : draftSupersets.filter((first) => first !== index);
+    renderRoutineDraft();
+  });
+  const label = el("label", "superset-check");
+  label.append(box, el("span", "", t("superset.withNext")));
+  return label;
+}
+
 function renderRoutineDraft() {
   const draft = $("routine-draft");
   if (draftExercises.length === 0) {
@@ -2015,11 +2100,15 @@ function renderRoutineDraft() {
       remove.type = "button";
       remove.setAttribute("aria-label", t("routines.removeAria", { exercise: exerciseLabel(exercise) }));
       remove.addEventListener("click", () => {
-        draftExercises.splice(index, 1);
+        setDraftExercises(
+          draftExercises.filter((_, i) => i !== index),
+          draftExercises.map((_, i) => i !== index)
+        );
         if (!draftExercises.includes(exercise)) delete draftTargets[exercise];
         renderRoutineDraft();
       });
       item.append(remove, targetFields(exercise));
+      if (index < draftExercises.length - 1) item.append(supersetCheck(index, exercise));
       return item;
     })
   );
@@ -2059,6 +2148,7 @@ function addDraftExercise() {
 function resetRoutineForm() {
   editingRoutineId = null;
   draftExercises = [];
+  draftSupersets = [];
   draftTargets = {};
   $("routine-name").value = "";
   $("routine-error").textContent = "";
@@ -2070,6 +2160,7 @@ function resetRoutineForm() {
 function startEditingRoutine(routine) {
   editingRoutineId = routine.id;
   draftExercises = [...routine.exercises];
+  draftSupersets = Logic.sanitizeSupersets(routine.supersets, routine.exercises.length);
   draftTargets = Object.fromEntries(
     Object.entries(routine.targets || {}).map(([name, target]) => [name, { sets: String(target.sets), reps: String(target.reps) }])
   );
@@ -2099,10 +2190,18 @@ function onRoutineSubmit(event) {
   routine.targets = parsed.targets;
   $("routine-error").textContent = errorText(error);
   if (error) return;
+  // A routine keeps a supersets list only when it has any.
+  const supersets = Logic.sanitizeSupersets(draftSupersets, routine.exercises.length);
+  const withSupersets = (saved) => {
+    const next = { ...saved };
+    if (supersets.length > 0) next.supersets = supersets;
+    else delete next.supersets;
+    return next;
+  };
   if (editingRoutineId) {
-    state.routines = state.routines.map((r) => (r.id === editingRoutineId ? { ...r, ...routine } : r));
+    state.routines = state.routines.map((r) => (r.id === editingRoutineId ? withSupersets({ ...r, ...routine }) : r));
   } else {
-    state.routines.push({ id: String(Date.now()), ...routine });
+    state.routines.push(withSupersets({ id: String(Date.now()), ...routine }));
   }
   saveState();
   showToast(t("toast.routineSaved", { name: routine.name }));

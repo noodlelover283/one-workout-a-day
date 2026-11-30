@@ -589,6 +589,12 @@ I18n.register("en", {
     "error.target": "Enter both a number of sets (1 to 20) and a number of reps (1 to 100), or leave both empty.",
     "routine.progressAria": "{name}: {count} of {sets} sets logged",
     "routines.targetHint": "Optional: give an exercise a target such as 3 sets of 8 reps. Starting the routine then shows your progress.",
+    "superset.withNext": "Superset with the next exercise",
+    "superset.withNextAria": "Superset {exercise} with the next exercise",
+    "superset.formHint": "Tick it to pair an exercise with the one below it: you do one set of each in turn, and the rest timer waits until both are done.",
+    "superset.hint": "Superset with {exercise}: one set of each, then rest.",
+    "superset.next": "Superset: now {exercise}.",
+    "superset.tag": "superset",
 
     "offline.notice": "You're offline. Everything still works, and your data is saved on this device.",
 

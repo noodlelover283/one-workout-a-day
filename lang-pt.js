@@ -589,6 +589,12 @@ I18n.register("pt", {
     "error.target": "Digite o número de séries (1 a 20) e o de repetições (1 a 100), ou deixe os dois vazios.",
     "routine.progressAria": "{name}: {count} de {sets} séries registradas",
     "routines.targetHint": "Opcional: dê a um exercício uma meta, como 3 séries de 8 repetições. Ao iniciar a rotina, você verá seu progresso.",
+    "superset.withNext": "Bi-set com o próximo exercício",
+    "superset.withNextAria": "Bi-set de {exercise} com o próximo exercício",
+    "superset.formHint": "Marque para unir um exercício ao de baixo: você faz uma série de cada um, alternando, e o cronômetro de descanso espera os dois terminarem.",
+    "superset.hint": "Bi-set com {exercise}: uma série de cada, depois descanso.",
+    "superset.next": "Bi-set: agora {exercise}.",
+    "superset.tag": "bi-set",
 
     "offline.notice": "Você está sem conexão. Tudo continua funcionando e seus dados ficam salvos neste dispositivo.",
 

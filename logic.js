@@ -333,8 +333,9 @@ const Logic = (() => {
         const renamed = routine.exercises.map((name) => (name === from ? newName : name));
         const targets = renameTarget(routine.targets, from, newName);
         // After a merge a routine may now list the same exercise twice; keep the first.
-        const exercises = merging ? renamed.filter((name, index) => name !== newName || renamed.indexOf(name) === index) : renamed;
-        return { ...routine, exercises, targets };
+        const keep = renamed.map((name, index) => !merging || name !== newName || renamed.indexOf(name) === index);
+        const exercises = renamed.filter((name, index) => keep[index]);
+        return { ...routine, exercises, targets, ...(routine.supersets ? { supersets: keepSupersets(routine.supersets, keep) } : {}) };
       }),
       customExercises: custom,
       exerciseNotes: renameExerciseNote(exerciseNotes, from, newName),
@@ -357,7 +358,13 @@ const Logic = (() => {
       routines: routines.map((routine) => {
         const targets = { ...routine.targets };
         delete targets[name];
-        return { ...routine, exercises: routine.exercises.filter((exercise) => exercise !== name), targets };
+        const keep = routine.exercises.map((exercise) => exercise !== name);
+        return {
+          ...routine,
+          exercises: routine.exercises.filter((exercise, index) => keep[index]),
+          targets,
+          ...(routine.supersets ? { supersets: keepSupersets(routine.supersets, keep) } : {}),
+        };
       }),
       customExercises: custom,
       exerciseNotes: notes,
@@ -539,6 +546,41 @@ const Logic = (() => {
       if (entry.exercise === exercise && (!latest || entry.date >= latest.date)) latest = entry;
     }
     return latest;
+  }
+
+  // ---------- Supersets: two exercises side by side in a routine, done one set each in turn ----------
+
+  // A routine's supersets are the positions of the first exercise of each pair: [0, 2] pairs the 1st with the
+  // 2nd and the 3rd with the 4th. A pair is always two neighbours, and pairs never overlap.
+  function sanitizeSupersets(saved, length) {
+    const firsts = Array.isArray(saved) ? [...new Set(saved.filter(Number.isInteger))].sort((a, b) => a - b) : [];
+    const clean = [];
+    for (const first of firsts) {
+      if (first < 0 || first + 1 >= length) continue;
+      if (clean.length > 0 && first === clean[clean.length - 1] + 1) continue;
+      clean.push(first);
+    }
+    return clean;
+  }
+
+  // The pairs after some exercises are taken out of the list: `keep` says, for each exercise in the old list,
+  // whether it stays. A pair stays only when both its exercises do and they are neighbours again.
+  function keepSupersets(supersets, keep) {
+    const newIndex = [];
+    let next = 0;
+    keep.forEach((stays, index) => {
+      newIndex[index] = stays ? next++ : null;
+    });
+    return supersets
+      .filter((first) => newIndex[first] !== null && newIndex[first + 1] !== null && newIndex[first + 1] === newIndex[first] + 1)
+      .map((first) => newIndex[first]);
+  }
+
+  // The position paired with the exercise at `index`, or null when it is not in a superset.
+  function supersetPartner(supersets, index) {
+    if (supersets.includes(index)) return index + 1;
+    if (supersets.includes(index - 1)) return index - 1;
+    return null;
   }
 
   function validateRoutine({ name, exercises }) {
@@ -2244,6 +2286,9 @@ const Logic = (() => {
     groupByExercise,
     lastSet,
     validateRoutine,
+    sanitizeSupersets,
+    keepSupersets,
+    supersetPartner,
     validateRestSeconds,
     MIN_REST_SECONDS,
     MAX_REST_SECONDS,
