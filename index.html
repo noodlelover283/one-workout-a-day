@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="style.css?v=5e1c6011fb">
+  <link rel="stylesheet" href="style.css?v=1fabe5feb8">
 </head>
 <body>
   <!-- Opening screen: a pixel bar fills in, then the whole thing fades away by itself (CSS only). -->
@@ -675,25 +675,30 @@
           <datalist id="meal-food-options"></datalist>
           <div class="row">
             <div>
+              <label for="meal-food-amount" data-i18n="meals.amount">Amount (g)</label>
+              <input id="meal-food-amount" type="number" inputmode="decimal" min="0" step="any" data-i18n-placeholder="meals.carbsPlaceholder" placeholder="optional">
+            </div>
+            <div>
               <label for="meal-food-category" data-i18n="meals.category">Category</label>
               <select id="meal-food-category"></select>
             </div>
+          </div>
+          <p class="hint" data-i18n="meals.amountHint">Log a food's amount and numbers once, and next time just type the grams: the numbers scale to match.</p>
+          <div class="row">
             <div>
               <label for="meal-food-carbs" data-i18n="meals.carbs">Carbs (g)</label>
               <input id="meal-food-carbs" type="number" inputmode="decimal" min="0" step="any" data-i18n-placeholder="meals.carbsPlaceholder" placeholder="optional">
             </div>
-          </div>
-          <div class="row">
             <div>
               <label for="meal-food-calories" data-i18n="meals.calories">Calories (kcal)</label>
               <input id="meal-food-calories" type="number" inputmode="decimal" min="0" step="any" data-i18n-placeholder="meals.carbsPlaceholder" placeholder="optional">
             </div>
+          </div>
+          <div class="row">
             <div>
               <label for="meal-food-protein" data-i18n="meals.protein">Protein (g)</label>
               <input id="meal-food-protein" type="number" inputmode="decimal" min="0" step="any" data-i18n-placeholder="meals.carbsPlaceholder" placeholder="optional">
             </div>
-          </div>
-          <div class="row">
             <div>
               <label for="meal-food-fat" data-i18n="meals.fat">Fat (g)</label>
               <input id="meal-food-fat" type="number" inputmode="decimal" min="0" step="any" data-i18n-placeholder="meals.carbsPlaceholder" placeholder="optional">
@@ -820,17 +825,17 @@
     </div>
   </div>
 
-  <script src="i18n.js?v=5e1c6011fb"></script>
-  <script src="lang-en.js?v=5e1c6011fb"></script>
-  <script src="lang-es.js?v=5e1c6011fb"></script>
-  <script src="lang-zh.js?v=5e1c6011fb"></script>
-  <script src="lang-hi.js?v=5e1c6011fb"></script>
-  <script src="lang-ar.js?v=5e1c6011fb"></script>
-  <script src="lang-fr.js?v=5e1c6011fb"></script>
-  <script src="lang-pt.js?v=5e1c6011fb"></script>
-  <script src="lang-ru.js?v=5e1c6011fb"></script>
-  <script src="strength-data.js?v=5e1c6011fb"></script>
-  <script src="logic.js?v=5e1c6011fb"></script>
-  <script src="app.js?v=5e1c6011fb"></script>
+  <script src="i18n.js?v=1fabe5feb8"></script>
+  <script src="lang-en.js?v=1fabe5feb8"></script>
+  <script src="lang-es.js?v=1fabe5feb8"></script>
+  <script src="lang-zh.js?v=1fabe5feb8"></script>
+  <script src="lang-hi.js?v=1fabe5feb8"></script>
+  <script src="lang-ar.js?v=1fabe5feb8"></script>
+  <script src="lang-fr.js?v=1fabe5feb8"></script>
+  <script src="lang-pt.js?v=1fabe5feb8"></script>
+  <script src="lang-ru.js?v=1fabe5feb8"></script>
+  <script src="strength-data.js?v=1fabe5feb8"></script>
+  <script src="logic.js?v=1fabe5feb8"></script>
+  <script src="app.js?v=1fabe5feb8"></script>
 </body>
 </html>

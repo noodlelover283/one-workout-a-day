@@ -1749,10 +1749,11 @@ const Logic = (() => {
   const MAX_FOOD_CALORIES = 5000;
   const MAX_FOOD_PROTEIN = 500;
   const MAX_FOOD_FAT = 500;
+  const MAX_FOOD_GRAMS = 10000;
 
   // Checks one food typed into a meal. carbs is grams, or null when left blank (counted as 0); calories,
   // protein and fat are optional, and null when left blank.
-  function validateFood({ name, carbs, calories = null, protein = null, fat = null }) {
+  function validateFood({ name, carbs, calories = null, protein = null, fat = null, grams = null }) {
     const clean = normalizeName(name);
     if (!clean) return "error.foodName";
     if (clean.length > FOOD_NAME_MAX_LENGTH) return "error.foodNameLong";
@@ -1760,6 +1761,7 @@ const Logic = (() => {
     if (calories !== null && !(calories >= 0 && calories <= MAX_FOOD_CALORIES)) return "error.foodCalories";
     if (protein !== null && !(protein >= 0 && protein <= MAX_FOOD_PROTEIN)) return "error.foodProtein";
     if (fat !== null && !(fat >= 0 && fat <= MAX_FOOD_FAT)) return "error.foodFat";
+    if (grams !== null && !(grams > 0 && grams <= MAX_FOOD_GRAMS)) return "error.foodAmount";
     return "";
   }
 
@@ -1774,17 +1776,31 @@ const Logic = (() => {
     FOOD_CATEGORIES.includes(food.category) &&
     isValidOptional(food.calories, MAX_FOOD_CALORIES) &&
     isValidOptional(food.protein, MAX_FOOD_PROTEIN) &&
-    isValidOptional(food.fat, MAX_FOOD_FAT);
+    isValidOptional(food.fat, MAX_FOOD_FAT) &&
+    (food.grams === undefined || (typeof food.grams === "number" && food.grams > 0 && food.grams <= MAX_FOOD_GRAMS));
 
-  // A food as it is saved: name, category and carbs, plus calories, protein and fat when they were entered.
-  const foodFields = ({ name, category, carbs, calories, protein, fat }) => ({
+  // A food as it is saved: name, category and carbs, plus calories, protein, fat and the amount in grams when
+  // they were entered. The numbers are for that amount.
+  const foodFields = ({ name, category, carbs, calories, protein, fat, grams }) => ({
     name: normalizeName(name),
     category,
     carbs,
     ...(calories === undefined || calories === null ? {} : { calories }),
     ...(protein === undefined || protein === null ? {} : { protein }),
     ...(fat === undefined || fat === null ? {} : { fat }),
+    ...(grams === undefined || grams === null ? {} : { grams }),
   });
+
+  // A saved food's numbers for another amount in grams, scaled from the amount it was saved with: carbs and
+  // fat and protein to a tenth, calories to a whole number, and null for a number the food never had. Null
+  // altogether when the food was saved without an amount (nothing to scale from) or the amount is not above 0.
+  function scaleFood(food, grams) {
+    if (!(food.grams > 0) || !(grams > 0)) return null;
+    const factor = grams / food.grams;
+    const scaled = (value, round) => (typeof value === "number" ? round(value * factor) : null);
+    const toTenth = (value) => Math.round(value * 10) / 10;
+    return { carbs: scaled(food.carbs, toTenth), calories: scaled(food.calories, Math.round), protein: scaled(food.protein, toTenth), fat: scaled(food.fat, toTenth) };
+  }
 
   const roundToTenth = (value) => Math.round(value * 10) / 10;
 
@@ -2104,6 +2120,8 @@ const Logic = (() => {
     dayCalories,
     dayProtein,
     foodFields,
+    scaleFood,
+    MAX_FOOD_GRAMS,
     dayCarbs,
     validateProteinGoal,
     sanitizeProteinGoal,

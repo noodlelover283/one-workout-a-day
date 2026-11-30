@@ -2985,7 +2985,11 @@ function renderMealCalendar() {
 
 // A food as text: name, category and carbs, then calories and protein when they were entered.
 function foodLine(food) {
-  const parts = [t("meals.foodLine", { name: food.name, category: t(`meals.category.${food.category}`), grams: food.carbs })];
+  const parts = [
+    typeof food.grams === "number"
+      ? t("meals.foodLineAmount", { name: food.name, amount: food.grams, category: t(`meals.category.${food.category}`), grams: food.carbs })
+      : t("meals.foodLine", { name: food.name, category: t(`meals.category.${food.category}`), grams: food.carbs }),
+  ];
   if (typeof food.calories === "number") parts.push(t("meals.mealCalories", { kcal: food.calories }));
   if (typeof food.protein === "number") parts.push(t("meals.mealProtein", { grams: food.protein }));
   if (typeof food.fat === "number") parts.push(t("meals.mealFat", { grams: food.fat }));
@@ -3115,7 +3119,7 @@ function mealDraftRow(food, index) {
 
 function clearFoodFields() {
   editingFoodIndex = null;
-  for (const id of ["meal-food-name", "meal-food-carbs", "meal-food-calories", "meal-food-protein", "meal-food-fat"]) $(id).value = "";
+  for (const id of ["meal-food-name", "meal-food-amount", "meal-food-carbs", "meal-food-calories", "meal-food-protein", "meal-food-fat"]) $(id).value = "";
 }
 
 // Tapping a food in the list puts it back in the food fields, so its category and carbs can be changed.
@@ -3124,10 +3128,8 @@ function onFoodEditStart(index) {
   editingFoodIndex = index;
   $("meal-food-name").value = food.name;
   $("meal-food-category").value = food.category;
-  $("meal-food-carbs").value = food.carbs;
-  $("meal-food-calories").value = typeof food.calories === "number" ? food.calories : "";
-  $("meal-food-protein").value = typeof food.protein === "number" ? food.protein : "";
-  $("meal-food-fat").value = typeof food.fat === "number" ? food.fat : "";
+  $("meal-food-amount").value = typeof food.grams === "number" ? food.grams : "";
+  fillFoodNumbers(food);
   $("meal-error").textContent = "";
   renderMeals();
   $("meal-food-carbs").focus();
@@ -3234,15 +3236,41 @@ function mealCard(meal) {
 }
 
 // Typing a food you have used before fills in its category and carbs.
-function onMealFoodNameInput() {
+// Puts a food's numbers in the four boxes; a number the food does not have leaves its box empty.
+function fillFoodNumbers({ carbs, calories, protein, fat }) {
+  const show = (value) => (typeof value === "number" ? value : "");
+  $("meal-food-carbs").value = show(carbs);
+  $("meal-food-calories").value = show(calories);
+  $("meal-food-protein").value = show(protein);
+  $("meal-food-fat").value = show(fat);
+}
+
+const knownFoodTyped = () => {
   const typed = Logic.normalizeName($("meal-food-name").value).toLowerCase();
-  const known = state.foodLibrary.find((food) => food.name.toLowerCase() === typed);
+  return state.foodLibrary.find((food) => food.name.toLowerCase() === typed);
+};
+
+// A remembered food fills in its category. With an amount already typed, its numbers are scaled to that amount;
+// otherwise they are the ones from last time, along with that amount.
+function onMealFoodNameInput() {
+  const known = knownFoodTyped();
   if (!known) return;
   $("meal-food-category").value = known.category;
-  $("meal-food-carbs").value = known.carbs;
-  $("meal-food-calories").value = typeof known.calories === "number" ? known.calories : "";
-  $("meal-food-protein").value = typeof known.protein === "number" ? known.protein : "";
-  $("meal-food-fat").value = typeof known.fat === "number" ? known.fat : "";
+  const amount = parseFloat($("meal-food-amount").value);
+  const scaled = Logic.scaleFood(known, amount);
+  if (scaled) {
+    fillFoodNumbers(scaled);
+    return;
+  }
+  fillFoodNumbers(known);
+  if (!(amount > 0)) $("meal-food-amount").value = typeof known.grams === "number" ? known.grams : "";
+}
+
+// Changing the amount of a remembered food, saved with an amount before, scales its numbers to match.
+function onMealFoodAmountInput() {
+  const known = knownFoodTyped();
+  const scaled = known && Logic.scaleFood(known, parseFloat($("meal-food-amount").value));
+  if (scaled) fillFoodNumbers(scaled);
 }
 
 // Adds the food in the fields to the meal being built. Returns true when it was added.
@@ -3255,6 +3283,7 @@ function addFoodToMeal() {
     calories: numberIn("meal-food-calories"),
     protein: numberIn("meal-food-protein"),
     fat: numberIn("meal-food-fat"),
+    grams: numberIn("meal-food-amount"),
   };
   const error = Logic.validateFood(food);
   $("meal-error").textContent = errorText(error);
@@ -4222,6 +4251,7 @@ function init() {
   for (const button of document.querySelectorAll("#tab-meals [data-days]")) button.addEventListener("click", onCarbRangeChange);
   for (const button of document.querySelectorAll("#tab-meals [data-nutrient]")) button.addEventListener("click", onChartNutrientChange);
   $("meal-food-name").addEventListener("input", onMealFoodNameInput);
+  $("meal-food-amount").addEventListener("input", onMealFoodAmountInput);
   $("meal-date").addEventListener("change", renderMeals);
   $("backup-merge-go").addEventListener("click", onBackupMerge);
   $("backup-replace-go").addEventListener("click", onBackupReplace);

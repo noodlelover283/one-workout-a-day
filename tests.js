@@ -519,6 +519,33 @@ test("with no meals, or nothing entered for a nutrient, the averages are null ra
   assertEqual([carbsOnly.rest.days, carbsOnly.rest.carbs, carbsOnly.rest.calories, carbsOnly.training.days], [2, 3, null, 0], "carbs only:");
 });
 
+// ---------- Food amounts in grams ----------
+
+test("a saved food's numbers scale to another amount, to a tenth (calories to a whole number), and never invent a number", () => {
+  const rice = { name: "Rice", category: "carb", carbs: 90, calories: 205, protein: 4, grams: 200 };
+  assertEqual(Logic.scaleFood(rice, 300), { carbs: 135, calories: 308, protein: 6, fat: null }, "300 g, 1.5 times:");
+  assertEqual(Logic.scaleFood(rice, 50), { carbs: 22.5, calories: 51, protein: 1, fat: null }, "50 g, a quarter:");
+  assertEqual(Logic.scaleFood(rice, 200), { carbs: 90, calories: 205, protein: 4, fat: null }, "the same amount:");
+  assertEqual(Logic.scaleFood({ ...rice, grams: undefined }, 100), null, "saved without an amount, nothing to scale from:");
+  for (const bad of [0, -5, NaN, undefined]) assertEqual(Logic.scaleFood(rice, bad), null, `an amount of ${bad}:`);
+  assertEqual(Logic.scaleFood({ name: "Egg", category: "protein", carbs: 0.6, grams: 50 }, 100), { carbs: 1.2, calories: null, protein: null, fat: null }, "only carbs entered:");
+});
+
+test("a food's amount must be above 0 and at most 10,000 g, and it is kept when saved, copied and restored", () => {
+  const ok = { name: "Rice", carbs: 90 };
+  assertEqual(Logic.validateFood({ ...ok, grams: null }), "", "no amount is fine:");
+  assertEqual(Logic.validateFood({ ...ok, grams: 200 }), "", "200 g:");
+  for (const bad of [0, -1, 10001]) assertEqual(Logic.validateFood({ ...ok, grams: bad }), "error.foodAmount", `${bad} g:`);
+  const food = { name: "Rice", category: "carb", carbs: 90, grams: 200 };
+  assertEqual(Logic.foodFields(food).grams, 200, "kept:");
+  assertEqual("grams" in Logic.foodFields({ ...food, grams: null }), false, "left out when there is none:");
+  // Saved data with a bad amount loses the food (library) or the meal; a good one survives.
+  assertEqual(Logic.sanitizeFoodLibrary([food, { ...food, name: "Oats", grams: 0 }, { ...food, name: "Fish", grams: "5" }]).map((f) => f.name), ["Rice"], "library:");
+  const meal = (grams) => ({ id: "m", date: "2026-11-01", type: "lunch", foods: [{ ...food, ...(grams === undefined ? {} : { grams }) }] });
+  assertEqual(Logic.sanitizeMeals([meal(200), meal(-3)]).map((m) => m.foods[0].grams), [200], "meals:");
+  assertEqual(Logic.sanitizeMeals([meal(undefined)]).length, 1, "a meal with no amount is fine:");
+});
+
 // ---------- Saved data and helpers ----------
 
 test("old '3 sets of 8' entries are split into separate sets", () => {
@@ -3173,6 +3200,107 @@ test("the training vs rest comparison explains itself when there is nothing to c
     if (!third.doc.getElementById("eating-note").innerText.includes("Fewer than 3 days")) throw new Error("one day on each side should be called a rough guide");
   } finally {
     closeApp(third);
+  }
+});
+
+test("log a food with its amount once, and next time typing just the grams scales the numbers", async () => {
+  const data = screenTestData();
+  data.meals = [];
+  data.foodLibrary = [];
+  const app = await openApp({ data });
+  try {
+    const doc = app.doc;
+    const byId = (id) => doc.getElementById(id);
+    const set = (id, value) => {
+      byId(id).value = value;
+      fireEvent(byId(id), byId(id).tagName === "SELECT" ? "change" : "input");
+    };
+    const numbers = () => ["meal-food-carbs", "meal-food-calories", "meal-food-protein"].map((id) => byId(id).value);
+    showTab(app, "meals");
+
+    // The first time: the amount and the numbers for it.
+    set("meal-food-name", "Rice");
+    set("meal-food-category", "carb");
+    set("meal-food-amount", "200");
+    set("meal-food-carbs", "90");
+    set("meal-food-calories", "205");
+    set("meal-food-protein", "4");
+    byId("meal-add-food").click();
+    byId("meal-save").click();
+    assertEqual(savedData(app).meals[0].foods[0].grams, 200, "saved with its amount:");
+
+    // The next meal: the name brings back last time's amount and numbers, and a new amount rescales them.
+    set("meal-food-name", "Rice");
+    assertEqual([byId("meal-food-amount").value, ...numbers()], ["200", "90", "205", "4"], "last time's amount and numbers:");
+    set("meal-food-amount", "300");
+    assertEqual(numbers(), ["135", "308", "6"], "scaled to 300 g:");
+    // Clearing the amount leaves the numbers alone.
+    set("meal-food-amount", "");
+    assertEqual(numbers(), ["135", "308", "6"], "an empty amount changes nothing:");
+
+    // The amount typed first, then the name, scales too.
+    for (const id of ["meal-food-name", "meal-food-amount", "meal-food-carbs", "meal-food-calories", "meal-food-protein"]) set(id, "");
+    set("meal-food-amount", "100");
+    set("meal-food-name", "Rice");
+    assertEqual([byId("meal-food-amount").value, ...numbers()], ["100", "45", "103", "2"], "amount first, then name:");
+    byId("meal-add-food").click();
+    const line = byId("meal-draft").innerText;
+    if (!line.includes("Rice (100 g)") || !line.includes("45 g")) throw new Error(`the food's line reads "${line}"`);
+
+    // Tapping the food in the list brings its amount back for changing.
+    doc.querySelector("#meal-draft button.food-edit").click();
+    assertEqual(byId("meal-food-amount").value, "100", "the amount when editing:");
+    if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("a remembered food saved without an amount keeps its numbers when an amount is typed, and learns the amount once saved", async () => {
+  const data = screenTestData();
+  data.meals = [];
+  data.foodLibrary = [{ name: "Chicken", category: "protein", carbs: 0, protein: 31 }];
+  const app = await openApp({ data });
+  try {
+    const doc = app.doc;
+    const byId = (id) => doc.getElementById(id);
+    const set = (id, value) => {
+      byId(id).value = value;
+      fireEvent(byId(id), "input");
+    };
+    showTab(app, "meals");
+    set("meal-food-amount", "150");
+    set("meal-food-name", "Chicken");
+    assertEqual([byId("meal-food-amount").value, byId("meal-food-protein").value], ["150", "31"], "nothing to scale from, so the numbers stay and the amount stays:");
+    byId("meal-add-food").click();
+    byId("meal-save").click();
+    assertEqual(savedData(app).foodLibrary.find((food) => food.name === "Chicken").grams, 150, "the library now knows the amount:");
+    // From now on it scales.
+    set("meal-food-name", "");
+    set("meal-food-amount", "300");
+    set("meal-food-name", "Chicken");
+    assertEqual(byId("meal-food-protein").value, "62", "scaled from the learned amount:");
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("an amount of 0 or less is refused with a message, and the food is not added", async () => {
+  const app = await openApp();
+  try {
+    const doc = app.doc;
+    const byId = (id) => doc.getElementById(id);
+    showTab(app, "meals");
+    for (const bad of ["0", "-5", "20000"]) {
+      byId("meal-food-name").value = "Rice";
+      byId("meal-food-carbs").value = "40";
+      byId("meal-food-amount").value = bad;
+      byId("meal-add-food").click();
+      if (doc.querySelectorAll("#meal-draft li").length) throw new Error(`an amount of ${bad} should be refused`);
+      if (!byId("meal-error").innerText.includes("amount must be above 0")) throw new Error(`for ${bad} the message reads "${byId("meal-error").innerText}"`);
+    }
+  } finally {
+    closeApp(app);
   }
 });
 
