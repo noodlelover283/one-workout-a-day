@@ -3465,6 +3465,79 @@ test("the header and the Today screen never run wider than the phone, even in th
   }
 });
 
+test("Send to another phone hands the whole backup to the share sheet as a file that restores cleanly, and says so", async () => {
+  const app = await openApp();
+  try {
+    const doc = app.doc;
+    const nav = app.win.navigator;
+    showTab(app, "history");
+    doc.querySelector('#history-home .dash-card[data-panel="backup"]').click();
+    if (!isShown(doc.getElementById("backup-send"))) throw new Error("the Backups panel should offer Send to another phone");
+    const shared = [];
+    Object.defineProperty(nav, "canShare", { configurable: true, value: (data) => Boolean(data.files && data.files.length) });
+    Object.defineProperty(nav, "share", { configurable: true, value: async (data) => shared.push(data) });
+    doc.getElementById("backup-send").click();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assertEqual(shared.length, 1, "the share sheet opened once:");
+    const [file] = shared[0].files;
+    assertEqual([file.name, file.type], [`one-workout-a-day-${daysAgo(0)}.json`, "application/json"], "the file:");
+    // The file is a normal backup: it reads back with everything that is saved here.
+    const parsed = Logic.parseBackup(await file.text());
+    if (parsed.error) throw new Error(`the shared file should be a valid backup, but: ${parsed.error}`);
+    assertEqual(parsed.data.entries.length, savedData(app).entries.length, "every set is in it:");
+    assertEqual(parsed.data.routines.length, savedData(app).routines.length, "and every routine:");
+    if (!doc.getElementById("toast").innerText.includes("Backup shared")) throw new Error(`the message reads "${doc.getElementById("toast").innerText}"`);
+    if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("without a share sheet the backup downloads instead and says so, and closing the sheet is not an error", async () => {
+  const app = await openApp();
+  try {
+    const doc = app.doc;
+    const nav = app.win.navigator;
+    const toast = () => doc.getElementById("toast").innerText;
+    // No sharing: the file is downloaded.
+    const downloads = [];
+    app.win.HTMLAnchorElement.prototype.click = function recordDownload() {
+      downloads.push(this.download);
+    };
+    Object.defineProperty(nav, "canShare", { configurable: true, value: undefined });
+    doc.getElementById("backup-send").click();
+    assertEqual(downloads, [`one-workout-a-day-${daysAgo(0)}.json`], "downloaded:");
+    if (!toast().includes("downloaded instead")) throw new Error(`the message reads "${toast()}"`);
+
+    // Closing the share sheet without sending: nothing is said.
+    Object.defineProperty(nav, "canShare", { configurable: true, value: () => true });
+    Object.defineProperty(nav, "share", {
+      configurable: true,
+      value: async () => {
+        throw new DOMException("closed", "AbortError");
+      },
+    });
+    doc.getElementById("toast").textContent = "";
+    doc.getElementById("backup-send").click();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    if (toast().trim() !== "") throw new Error(`closing the sheet should say nothing, but: "${toast()}"`);
+
+    // Any other failure says so.
+    Object.defineProperty(nav, "share", {
+      configurable: true,
+      value: async () => {
+        throw new Error("broken");
+      },
+    });
+    doc.getElementById("backup-send").click();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    if (!toast().includes("Could not share")) throw new Error(`a failure should say so, but: "${toast()}"`);
+    if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+});
+
 // Picks a file in the backup chooser and waits until the app has answered: either the panel with the
 // choices, or an error message. Reading a file takes a moment, so this waits for the answer instead of
 // guessing how long it takes.

@@ -2273,13 +2273,42 @@ function afterSampleChange() {
 
 // ---------- Backup and restore ----------
 
-function onBackupDownload() {
+// The backup of everything as text, with the file name it is saved under.
+function backupContents() {
   const backup = Logic.makeBackup(state, new Date().toISOString());
-  const file = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
-  const link = Object.assign(el("a"), { href: URL.createObjectURL(file), download: `one-workout-a-day-${today()}.json` });
+  return { text: JSON.stringify(backup, null, 2), name: `one-workout-a-day-${today()}.json` };
+}
+
+function downloadBackup() {
+  const { text, name } = backupContents();
+  const link = Object.assign(el("a"), { href: URL.createObjectURL(new Blob([text], { type: "application/json" })), download: name });
   link.click();
   URL.revokeObjectURL(link.href);
+}
+
+function onBackupDownload() {
+  downloadBackup();
   showToast(t("toast.backupSaved"));
+}
+
+// Hands the backup to the phone's share sheet (AirDrop, Messages, Files), or downloads it where there is none.
+// The other phone restores or merges it with the backup file chooser, as with any backup.
+async function onBackupSend() {
+  const { text, name } = backupContents();
+  const file = new File([text], name, { type: "application/json" });
+  if (!(navigator.canShare && navigator.canShare({ files: [file] }))) {
+    downloadBackup();
+    showToast(t("backup.sendFallback"));
+    return;
+  }
+  try {
+    await navigator.share({ files: [file], title: t("app.title") });
+    showToast(t("backup.sent"));
+  } catch (error) {
+    // Closing the share sheet without choosing anything is not a failure.
+    if (error && error.name === "AbortError") return;
+    showToast(t("focus.shareFailed"));
+  }
 }
 
 async function onBackupFileChosen(event) {
@@ -4403,6 +4432,7 @@ function init() {
   $("calendar-prev").addEventListener("click", () => showCalendarMonth(-1));
   $("calendar-next").addEventListener("click", () => showCalendarMonth(1));
   $("backup-download").addEventListener("click", onBackupDownload);
+  $("backup-send").addEventListener("click", onBackupSend);
   $("backup-file").addEventListener("change", onBackupFileChosen);
   for (const button of document.querySelectorAll(".tabbar button")) {
     button.addEventListener("click", () => showTab(button.dataset.tab));
