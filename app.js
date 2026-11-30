@@ -78,7 +78,7 @@ function normalizeState(saved) {
   loaded.carbGoal = Logic.sanitizeCarbGoal(saved.carbGoal);
   loaded.proteinGoal = Logic.sanitizeProteinGoal(saved.proteinGoal);
   loaded.diet = Logic.sanitizeDiet(saved.diet);
-  loaded.section = saved.section === "diet" ? "diet" : "workout";
+  loaded.section = ["diet", "today"].includes(saved.section) ? saved.section : "workout";
   // Anyone with saved data from before the walkthrough existed counts as having seen it.
   loaded.tourDone = saved.tourDone !== false;
   loaded.routines =loaded.routines.map((routine) =>
@@ -164,9 +164,9 @@ function showToast(message, { celebrate = false } = {}) {
 // ---------- Tabs ----------
 
 // The app has two sections, Workout and Diet, each with its own tabs along the bottom.
-const TAB_SECTION = { log: "workout", routines: "workout", history: "workout", progress: "workout", plan: "diet", weight: "diet", meals: "diet" };
+const TAB_SECTION = { today: "today", log: "workout", routines: "workout", history: "workout", progress: "workout", plan: "diet", weight: "diet", meals: "diet" };
 // The tab each section was last on, so switching back lands where you left off.
-const lastTabOf = { workout: "log", diet: "plan" };
+const lastTabOf = { today: "today", workout: "log", diet: "plan" };
 
 function showTab(name) {
   const section = TAB_SECTION[name];
@@ -184,6 +184,8 @@ function showTab(name) {
     button.setAttribute("aria-pressed", String(button.dataset.section === section));
   }
   $("stat-strip").classList.toggle("hidden", section !== "workout");
+  // Today is a single page, so it has no bottom tabs.
+  document.querySelector(".tabbar").classList.toggle("hidden", section === "today");
   if (section === "workout") renderStatStrip();
   if (name === "log") {
     showPanel("log", null);
@@ -205,6 +207,7 @@ function showTab(name) {
   if (name === "plan") renderPlan();
   if (name === "weight") renderWeight();
   if (name === "meals") renderMeals();
+  if (name === "today") renderTodayScreen();
 }
 
 // The row of big numbers above the workout tabs on a computer (hidden on a phone by the stylesheet).
@@ -1159,6 +1162,95 @@ function pickRoutineExercise(exercise) {
   $("weight").focus();
 }
 
+// ---------- Today screen ----------
+
+// One screen for the day across Gym and Diet: the workout due next, the weekly goal, the meals so far and water.
+function renderTodayScreen() {
+  const date = today();
+  $("today-date").textContent = new Intl.DateTimeFormat(I18n.locale(), { dateStyle: "full" }).format(new Date(`${date}T00:00`));
+  const line = (text, className = "") => el("p", className, text);
+  const button = (text, className, onClick) => {
+    const node = el("button", className, text);
+    node.type = "button";
+    node.addEventListener("click", onClick);
+    return node;
+  };
+  const card = (title, ...children) => {
+    const node = el("div", "today-card");
+    node.append(el("h3", "", title), ...children);
+    return node;
+  };
+  const actions = (...buttons) => {
+    const row = el("div", "today-actions");
+    row.append(...buttons);
+    return row;
+  };
+
+  // Workout: the routine due next (or a free workout), the sets done today, and a start button.
+  const status = programStatusNow();
+  const sets = Logic.workingSets(state.entries.filter((entry) => entry.date === date));
+  const start = status
+    ? button(t("today.startRoutine", { name: routineName(status.nextRoutineId) }), "primary", () => startTodayWorkout(status.nextRoutineId))
+    : button(t("focus.startFree"), "primary", () => startTodayWorkout(FREE_WORKOUT));
+  const workout = card(
+    t("section.workout"),
+    ...(status ? [line(t("program.logLine", programValues(status)) + (status.deload ? ` ${t("program.deloadNote", { percent: Logic.DELOAD_PERCENT })}` : ""))] : []),
+    line(sets.length > 0 ? t("today.logged", { sets: setsCountText(sets.length), exercises: new Set(sets.map((entry) => entry.exercise)).size }) : t("today.nothingLogged")),
+    actions(start, button(t("today.openLog"), "secondary", () => showTab("log")))
+  );
+
+  // Weekly goal: progress towards it and the streak, or this week's count and a way to set one.
+  const goal = state.weeklyGoal;
+  const week = Logic.weekAtAGlance(state.entries, date, weekStartDay(), goal);
+  const goalCard = card(
+    t("goal.heading"),
+    ...(goal
+      ? [line(t("goal.line", { done: week.workouts, goal }) + (week.workouts >= goal ? " ✓" : "")), line(`${t("stats.streak")}: ${week.streak}`, "hint")]
+      : [line(`${t("stats.workouts")}: ${week.workouts}`), line(t("stats.lastWeek", { n: week.workoutsLastWeek }), "hint"), actions(button(t("today.setGoal"), "secondary", openWeeklyGoalSetting))])
+  );
+
+  // Meals: today's carbs, calories and protein against the Plan, with a button to add a meal.
+  const hasMeals = state.meals.some((meal) => meal.date === date);
+  const mealLines = hasMeals ? [t("meals.total", { grams: Logic.dayCarbs(state.meals, date) }), ...dayNutrition(date).lines] : [t("today.noMeals")];
+  const meals = card(t("tab.meals"), ...mealLines.map((text) => line(text)), actions(button(t("meals.open"), "secondary", addMealToday)));
+
+  // Water: today's glasses, with a button to take one off or add one.
+  const glasses = state.water[date] || 0;
+  const minus = button("−", "secondary", () => changeTodayWater(-1));
+  minus.disabled = glasses === 0;
+  minus.setAttribute("aria-label", t("water.removeAria"));
+  const plus = button("+", "secondary", () => changeTodayWater(1));
+  plus.setAttribute("aria-label", t("water.addAria"));
+  const row = el("div", "today-water");
+  row.append(minus, line(state.waterGoal === null ? t("water.count", { count: glasses }) : t("water.countGoal", { count: glasses, goal: state.waterGoal })), plus);
+  $("today-cards").replaceChildren(workout, goalCard, meals, card(t("today.water"), row));
+}
+
+// Starts a focused workout from Today: on the program's next routine, or a free workout.
+function startTodayWorkout(choice) {
+  renderRoutinePicker();
+  $("routine-select").value = choice;
+  $("date").value = today();
+  startFocus();
+}
+
+function openWeeklyGoalSetting() {
+  showTab("log");
+  showPanel("log", "workoutsettings");
+}
+
+// Opens the meal form on today's meals, whichever day the Meals tab was last showing.
+function addMealToday() {
+  showTab("meals");
+  selectMealDay(today());
+  onMealFormOpen();
+}
+
+function changeTodayWater(change) {
+  changeWaterOn(today(), change);
+  renderTodayScreen();
+}
+
 // ---------- Program ----------
 
 // The routines in the program being built on the Program panel, in order, until it is saved.
@@ -1174,6 +1266,8 @@ function inProgramDeload(exercise, date) {
   return status.routineIds.some((id) => routineSlotsFor(state.routines.find((r) => r.id === id), date).some((slot) => slot.exercise === exercise));
 }
 const routineName = (id) => (state.routines.find((r) => r.id === id) || { name: "" }).name;
+// The numbers the program's texts are filled in with.
+const programValues = (status) => ({ week: status.week, day: status.day, days: status.daysPerWeek, next: routineName(status.nextRoutineId), done: status.completed });
 
 // The Program card, the line under the routine drop-down, the panel, and the drop-down's "next" tag.
 function renderProgram() {
@@ -1183,7 +1277,7 @@ function renderProgram() {
   $("program-stop").classList.toggle("hidden", !state.program);
   $("program-save").textContent = t(state.program ? "program.saveChanges" : "program.start");
   if (status) {
-    const values = { week: status.week, day: status.day, days: status.daysPerWeek, next: routineName(status.nextRoutineId), done: status.completed };
+    const values = programValues(status);
     $("program-line").textContent = t("program.logLine", values) + (status.deload ? ` ${t("program.deloadNote", { percent: Logic.DELOAD_PERCENT })}` : "");
     $("program-status").textContent = t("program.status", values) + (status.deload ? ` ${t("program.deloadNote", { percent: Logic.DELOAD_PERCENT })}` : "");
     $("dash-stat-program").textContent = t("program.cardStat", values);
@@ -3046,8 +3140,9 @@ function proteinGoal() {
   return plan ? plan.protein : null;
 }
 
-function renderDayNutrition() {
-  const date = mealDate();
+// A day's calories, protein and fat as text lines, against the Plan's targets when there are any, and the
+// numbers behind them (null for one that was never entered). The Meals tab and the Today screen both show them.
+function dayNutrition(date) {
   const calories = Logic.dayCalories(state.meals, date);
   const protein = Logic.dayProtein(state.meals, date);
   const plan = Logic.calorieTarget(state.diet, state.sex, Logic.latestBodyweight(state.bodyweights));
@@ -3065,6 +3160,12 @@ function renderDayNutrition() {
   }
   const fat = Logic.dayFat(state.meals, date);
   if (fat !== null) lines.push(t("meals.dayFat", { grams: number(fat) }));
+  return { lines, calories, protein, fat };
+}
+
+function renderDayNutrition() {
+  const date = mealDate();
+  const { lines, calories, protein, fat } = dayNutrition(date);
   $("meal-day-nutrition").replaceChildren(...lines.map((line) => el("p", "meal-total-sub", line)));
   renderMacroSplit(date, calories, protein, fat);
 }
@@ -3331,7 +3432,11 @@ function renderWater() {
 }
 
 function onWaterChange(change) {
-  state.water = Logic.changeWater(state.water, mealDate(), change);
+  changeWaterOn(mealDate(), change);
+}
+
+function changeWaterOn(date, change) {
+  state.water = Logic.changeWater(state.water, date, change);
   saveState();
   renderWater();
 }
@@ -3956,6 +4061,7 @@ function applyLanguage() {
   renderPlan();
   renderWeight();
   renderMeals();
+  renderTodayScreen();
   renderTour();
 }
 
@@ -4165,7 +4271,8 @@ function onTourTerms() {
 function keepClearOfTabBar() {
   const tabbar = document.querySelector(".tabbar");
   const update = () => document.documentElement.style.setProperty("--tabbar-height", `${tabbar.offsetHeight}px`);
-  new ResizeObserver(update).observe(tabbar);
+  // Updated on the next frame, so changing the height from inside the observer cannot loop back into it.
+  new ResizeObserver(() => requestAnimationFrame(update)).observe(tabbar);
   update();
 }
 
@@ -4306,7 +4413,8 @@ function init() {
   makeDitherTexture();
   for (const slot of document.querySelectorAll(".ascii-slot")) slot.replaceChildren(asciiLifter());
   applyLanguage();
-  showSection(state.section);
+  // The app always opens on Today, whichever section was open last.
+  showSection("today");
   renderProgram();
   preselectProgramRoutine();
   resumeFocus();

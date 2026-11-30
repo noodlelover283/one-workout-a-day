@@ -1625,7 +1625,7 @@ function screenTestData() {
 
 // Loads the app in a hidden frame on throwaway data. Resolves with the frame, its document, and a list
 // that fills with any errors the app raises afterwards.
-function openApp({ brandNew = false, data = null } = {}) {
+function openApp({ brandNew = false, data = null, today = false } = {}) {
   const storage = `screen-test-${(screenRuns += 1)}`;
   if (!brandNew) localStorage.setItem(storage, JSON.stringify(data || screenTestData()));
   return new Promise((resolve) => {
@@ -1636,6 +1636,8 @@ function openApp({ brandNew = false, data = null } = {}) {
       const errors = [];
       frame.contentWindow.addEventListener("error", (event) => errors.push(event.message));
       frame.contentWindow.addEventListener("unhandledrejection", (event) => errors.push(String(event.reason)));
+      // The app opens on Today; most tests are about the Log tab, so they start there.
+      if (!today) frame.contentWindow.showTab("log");
       resolve({ frame, storage, doc: frame.contentDocument, win: frame.contentWindow, errors });
     });
     document.body.append(frame);
@@ -3304,6 +3306,165 @@ test("an amount of 0 or less is refused with a message, and the food is not adde
   }
 });
 
+// ---------- Today screen ----------
+
+const cardText = (doc, title) => {
+  const card = [...doc.querySelectorAll("#today-cards .today-card")].find((node) => node.querySelector("h3").textContent.trim() === title);
+  if (!card) throw new Error(`no "${title}" card on Today`);
+  return card;
+};
+
+test("the app opens on Today, which has no bottom tabs, and the Today / Workout / Diet switch moves between them", async () => {
+  const app = await openApp({ today: true });
+  try {
+    const doc = app.doc;
+    const byId = (id) => doc.getElementById(id);
+    const pressed = () => doc.querySelector(".section-switch button[aria-pressed='true']").dataset.section;
+    if (byId("tab-today").classList.contains("hidden")) throw new Error("the app should open on Today");
+    assertEqual(pressed(), "today", "the switch:");
+    assertEqual(doc.querySelectorAll("#today-cards .today-card").length, 4, "four cards:");
+    if (!doc.querySelector(".tabbar").classList.contains("hidden")) throw new Error("Today is a single page, so the bottom tabs should be hidden");
+    assertEqual(doc.querySelector(".tabbar").getBoundingClientRect().height, 0, "and they take no room:");
+    if (!byId("today-date").innerText.trim()) throw new Error("Today should say the date");
+
+    doc.querySelector('.section-switch button[data-section="workout"]').click();
+    if (byId("tab-log").classList.contains("hidden") || doc.querySelector(".tabbar").classList.contains("hidden")) throw new Error("Workout should open the Log tab with its bottom tabs");
+    doc.querySelector('.section-switch button[data-section="today"]').click();
+    if (byId("tab-today").classList.contains("hidden")) throw new Error("the Today button should come back to Today");
+    assertEqual(pressed(), "today", "back on Today:");
+    if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("the workout card starts the routine due next from the program, or a free workout, and opens the Log tab", async () => {
+  const app = await openApp({ today: true, data: programTestData({ routineIds: ["r1", "r2"], completed: 0, lastDate: "", deloadEvery: 0 }) });
+  try {
+    const doc = app.doc;
+    const byId = (id) => doc.getElementById(id);
+    const card = cardText(doc, "Workout");
+    if (!card.innerText.includes("week 1, day 1 of 2. Next: Push")) throw new Error(`the card reads "${card.innerText}"`);
+    const [start, openLog] = card.querySelectorAll("button");
+    assertEqual(start.innerText.trim(), "Start Push", "the start button:");
+    start.click();
+    if (byId("focus").classList.contains("hidden")) throw new Error("Start should open the focused workout");
+    assertEqual(byId("focus-exercise").innerText.trim(), "Bench Press", "the routine's first exercise:");
+    byId("focus-exit").click();
+    if (byId("tab-today").classList.contains("hidden")) throw new Error("leaving the workout should leave Today showing");
+    cardText(doc, "Workout").querySelectorAll("button")[1].click();
+    if (byId("tab-log").classList.contains("hidden")) throw new Error("Open Log should show the Log tab");
+  } finally {
+    closeApp(app);
+  }
+  // With no program the start button begins a free workout, which opens on the list of exercises.
+  const second = await openApp({ today: true });
+  try {
+    const doc = second.doc;
+    const card = cardText(doc, "Workout");
+    const start = card.querySelector("button");
+    assertEqual(start.innerText.trim(), "Start free workout", "no program:");
+    start.click();
+    if (doc.getElementById("focus-pick").classList.contains("hidden")) throw new Error("a free workout opens on the exercise list");
+    if (second.errors.length) throw new Error(`the app raised errors: ${second.errors.join("; ")}`);
+  } finally {
+    closeApp(second);
+  }
+});
+
+test("the workout card says what was logged today, and the goal card shows progress or offers to set one", async () => {
+  const data = screenTestData();
+  data.entries = [...setsOn(daysAgo(0), "Bench Press", 3, "a"), ...setsOn(daysAgo(0), "Squat", 2, "b")];
+  const app = await openApp({ today: true, data });
+  try {
+    const doc = app.doc;
+    if (!cardText(doc, "Workout").innerText.includes("Logged today: 5 sets (exercises: 2)")) throw new Error(`the workout card reads "${cardText(doc, "Workout").innerText}"`);
+    // No goal yet: this week's count and a button to set one, which opens the Workout settings.
+    const noGoal = cardText(doc, "Weekly workout goal");
+    if (!noGoal.innerText.includes("Workouts this week: 1")) throw new Error(`the goal card reads "${noGoal.innerText}"`);
+    noGoal.querySelector("button").click();
+    if (doc.getElementById("tab-log").classList.contains("hidden") || doc.getElementById("panel-workoutsettings").classList.contains("hidden")) throw new Error("the button should open the Workout settings");
+    // With a goal: progress and the streak.
+    app.win.eval("state.weeklyGoal = 3; saveState(); showTab('today');");
+    const withGoal = cardText(doc, "Weekly workout goal");
+    if (!withGoal.innerText.includes("Weekly goal: 1 of 3 this week") || !withGoal.innerText.includes("Week streak")) throw new Error(`the goal card reads "${withGoal.innerText}"`);
+    app.win.eval("state.weeklyGoal = 1; saveState(); showTab('today');");
+    if (!cardText(doc, "Weekly workout goal").innerText.includes("1 of 1 this week ✓")) throw new Error("a reached goal should be ticked");
+    if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("the meals card shows today's food against the Plan, or says nothing is logged, and Add a meal opens today's form", async () => {
+  const data = screenTestData();
+  data.meals = [ateOn(daysAgo(0), { carbs: 100, calories: 2000, protein: 120 }, "today")];
+  const app = await openApp({ today: true, data });
+  try {
+    const doc = app.doc;
+    const text = cardText(doc, "Meals").innerText;
+    for (const expected of ["Carbs this day: 100 g", "2,000", "120"]) {
+      if (!text.includes(expected)) throw new Error(`the meals card should include "${expected}": "${text}"`);
+    }
+    // Whatever day the Meals tab was last on, Add a meal opens today's.
+    app.win.eval(`selectMealDay("2020-01-01")`);
+    app.win.eval("showTab('today')");
+    cardText(doc, "Meals").querySelector("button").click();
+    if (doc.getElementById("tab-meals").classList.contains("hidden") || doc.getElementById("meal-form-panel").classList.contains("hidden")) throw new Error("Add a meal should open the meal form on the Meals tab");
+    assertEqual(doc.getElementById("meal-date").value, daysAgo(0), "the form is for today:");
+    if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+  const empty = screenTestData();
+  empty.meals = [];
+  const second = await openApp({ today: true, data: empty });
+  try {
+    if (!cardText(second.doc, "Meals").innerText.includes("No meals logged yet today.")) throw new Error("an empty day should say so");
+  } finally {
+    closeApp(second);
+  }
+});
+
+test("the water card counts today's glasses with plus and minus, whichever day the Meals tab was on", async () => {
+  const data = screenTestData();
+  data.water = { "2020-01-01": 4 };
+  data.waterGoal = 8;
+  const app = await openApp({ today: true, data });
+  try {
+    const doc = app.doc;
+    const today = daysAgo(0);
+    app.win.eval(`selectMealDay("2020-01-01")`);
+    app.win.eval("showTab('today')");
+    const buttons = () => cardText(doc, "Water").querySelectorAll("button");
+    if (!cardText(doc, "Water").innerText.includes("Glasses of water: 0 of 8")) throw new Error(`the water card reads "${cardText(doc, "Water").innerText}"`);
+    if (!buttons()[0].disabled) throw new Error("there is nothing to take off at 0");
+    buttons()[1].click();
+    buttons()[1].click();
+    assertEqual([savedData(app).water[today], savedData(app).water["2020-01-01"]], [2, 4], "today went up, the other day did not:");
+    if (!cardText(doc, "Water").innerText.includes("Glasses of water: 2 of 8")) throw new Error("the card should show 2");
+    buttons()[0].click();
+    buttons()[0].click();
+    assertEqual(savedData(app).water[today], undefined, "back to none:");
+    if (app.errors.length) throw new Error(`the app raised errors: ${app.errors.join("; ")}`);
+  } finally {
+    closeApp(app);
+  }
+});
+
+test("the header and the Today screen never run wider than the phone, even in the language with the longest button labels", async () => {
+  const data = screenTestData();
+  data.language = "ru";
+  const app = await openApp({ today: true, data });
+  try {
+    const root = app.doc.documentElement;
+    if (root.scrollWidth > root.clientWidth) throw new Error(`Today runs ${root.scrollWidth - root.clientWidth}px wider than the screen`);
+    assertEqual(app.doc.querySelector('.section-switch button[data-section="today"]').textContent.trim(), "Сегодня", "the Russian label:");
+  } finally {
+    closeApp(app);
+  }
+});
+
 // Picks a file in the backup chooser and waits until the app has answered: either the panel with the
 // choices, or an error message. Reading a file takes a moment, so this waits for the answer instead of
 // guessing how long it takes.
@@ -3322,12 +3483,15 @@ async function chooseBackupFile(app, text) {
 }
 
 // A second copy of the app on the same saved data, like closing the page and opening it again.
-function reopenApp(app) {
+function reopenApp(app, { today = false } = {}) {
   return new Promise((resolve) => {
     const frame = document.createElement("iframe");
     frame.style.cssText = "position: absolute; left: -9999px; width: 375px; height: 812px; border: 0;";
     frame.src = `index.html?storage=${app.storage}`;
-    frame.addEventListener("load", () => resolve({ frame, doc: frame.contentDocument, win: frame.contentWindow }));
+    frame.addEventListener("load", () => {
+      if (!today) frame.contentWindow.showTab("log");
+      resolve({ frame, doc: frame.contentDocument, win: frame.contentWindow });
+    });
     document.body.append(frame);
   });
 }
@@ -3549,7 +3713,7 @@ function setPlanFields(app, fields) {
   }
 }
 
-test("the Workout and Diet switch changes the tabs along the bottom, and the app opens on the section you left", async () => {
+test("the Workout and Diet switch changes the tabs along the bottom, and the app always opens on Today", async () => {
   const app = await openApp();
   let again;
   try {
@@ -3566,8 +3730,10 @@ test("the Workout and Diet switch changes the tabs along the bottom, and the app
     doc.querySelector('.section-switch button[data-section="diet"]').click();
     if (!shown("tab-weight")) throw new Error("switching back to Diet should return to the Weight tab, where you left it");
     assertEqual(savedData(app).section, "diet");
-    again = await reopenApp(app);
-    if (again.doc.getElementById("tab-plan").classList.contains("hidden") && again.doc.getElementById("tab-weight").classList.contains("hidden")) throw new Error("reopening should land in the Diet section");
+    // Even with Diet open when it closed, the app opens on Today.
+    again = await reopenApp(app, { today: true });
+    if (again.doc.getElementById("tab-today").classList.contains("hidden")) throw new Error("reopening should land on Today");
+    if (!again.doc.getElementById("tab-plan").classList.contains("hidden") || !again.doc.getElementById("tab-weight").classList.contains("hidden")) throw new Error("the Diet tabs should be closed");
     if (app.errors.length) throw new Error(app.errors.join("; "));
   } finally {
     if (again) again.frame.remove();

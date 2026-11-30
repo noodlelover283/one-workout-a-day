@@ -75,16 +75,18 @@ body {
 
 .offline-banner { margin: 0 -16px; padding: 8px 16px; background: var(--text); color: var(--bg); font-size: 0.9rem; text-align: center; }
 .app-header { padding: 14px 0 4px; }
-.title-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 12px; }
+.title-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 /* The Workout / Diet switch sits where the app name used to be; the name stays for screen readers. */
 .section-switch { display: flex; flex-shrink: 0; }
-.section-switch button { min-width: 64px; padding-inline: 8px; font-size: 0.95rem; border-radius: 0; font-weight: 700; }
+.section-switch button { min-width: 0; padding-inline: 8px; font-size: 0.95rem; border-radius: 0; font-weight: 700; }
 .section-switch button:first-child { border-start-start-radius: var(--radius); border-end-start-radius: var(--radius); }
 .section-switch button:last-child { border-start-end-radius: var(--radius); border-end-end-radius: var(--radius); border-inline-start: none; }
 .section-switch button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .unit-toggle, .range-toggle { display: flex; flex-shrink: 0; }
 .nutrient-toggle { margin-block-end: 10px; }
 .unit-toggle button, .range-toggle button { min-width: 52px; border-radius: 0; font-weight: 600; }
+/* Three switch buttons share the header row with the unit toggle and the gear, so the unit buttons stay narrow. */
+.unit-toggle button { min-width: 40px; padding-inline: 8px; }
 .unit-toggle button:first-child, .range-toggle button:first-child { border-start-start-radius: var(--radius); border-end-start-radius: var(--radius); }
 .unit-toggle button:last-child, .range-toggle button:last-child { border-start-end-radius: var(--radius); border-end-end-radius: var(--radius); border-inline-start: none; }
 .unit-toggle button[aria-pressed="true"], .range-toggle button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
@@ -145,6 +147,15 @@ textarea { min-height: 80px; resize: vertical; }
 .recap-list li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .recap-list li span { color: var(--muted); }
 .recap-list li strong { text-align: end; }
+.today-card { margin-top: 12px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.today-card h3 { margin: 0 0 6px; }
+.today-card p { margin: 4px 0; }
+.today-card button { margin: 8px 0 0; }
+.today-actions { display: flex; gap: 8px; }
+.today-actions button { flex: 1; }
+.today-water { display: flex; align-items: center; gap: 12px; }
+.today-water p { flex: 1; margin: 0; font-size: 0.95rem; font-weight: 700; }
+.today-water button.secondary { flex: none; width: 52px; margin: 0; padding: 0; font-size: 1.4rem; }
 .eating-table { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr; gap: 8px; align-items: baseline; margin-top: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .eating-table .head { color: var(--muted); font-size: 0.75rem; line-height: 1.25; }
 .eating-table .head small { display: block; }

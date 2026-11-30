@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="style.css?v=1fabe5feb8">
+  <link rel="stylesheet" href="style.css?v=421abab779">
 </head>
 <body>
   <!-- Opening screen: a pixel bar fills in, then the whole thing fades away by itself (CSS only). -->
@@ -29,6 +29,7 @@
       <div class="title-row">
         <h1 class="sr-only brand" data-i18n="app.title">One Workout a Day</h1>
         <div class="section-switch" role="group" data-i18n-aria="section.label" aria-label="Section">
+          <button type="button" data-section="today" aria-pressed="false" data-i18n="section.today">Today</button>
           <button type="button" data-section="workout" aria-pressed="true" data-i18n="section.workout">Workout</button>
           <button type="button" data-section="diet" aria-pressed="false" data-i18n="section.diet">Diet</button>
         </div>
@@ -102,6 +103,12 @@
       <div class="stat-card"><span class="stat-label" data-i18n="stats.sets">Sets this week</span><strong id="stat-sets" class="stat-figure">0</strong><span id="stat-sets-sub" class="stat-sub"></span></div>
       <div class="stat-card"><span class="stat-label" data-i18n="stats.streak">Week streak</span><strong id="stat-streak" class="stat-figure">0</strong><span id="stat-streak-sub" class="stat-sub"></span></div>
       <div class="stat-card"><span class="stat-label" data-i18n="progress.bodyweightHeading">Bodyweight</span><strong id="stat-body" class="stat-figure">—</strong><span id="stat-body-sub" class="stat-sub"></span></div>
+    </section>
+
+    <section id="tab-today" class="tab hidden" aria-labelledby="today-heading">
+      <h2 id="today-heading" data-i18n="section.today">Today</h2>
+      <p id="today-date" class="hint"></p>
+      <div id="today-cards"></div>
     </section>
 
     <section id="tab-log" class="tab" aria-labelledby="nav-log">
@@ -825,17 +832,17 @@
     </div>
   </div>
 
-  <script src="i18n.js?v=1fabe5feb8"></script>
-  <script src="lang-en.js?v=1fabe5feb8"></script>
-  <script src="lang-es.js?v=1fabe5feb8"></script>
-  <script src="lang-zh.js?v=1fabe5feb8"></script>
-  <script src="lang-hi.js?v=1fabe5feb8"></script>
-  <script src="lang-ar.js?v=1fabe5feb8"></script>
-  <script src="lang-fr.js?v=1fabe5feb8"></script>
-  <script src="lang-pt.js?v=1fabe5feb8"></script>
-  <script src="lang-ru.js?v=1fabe5feb8"></script>
-  <script src="strength-data.js?v=1fabe5feb8"></script>
-  <script src="logic.js?v=1fabe5feb8"></script>
-  <script src="app.js?v=1fabe5feb8"></script>
+  <script src="i18n.js?v=421abab779"></script>
+  <script src="lang-en.js?v=421abab779"></script>
+  <script src="lang-es.js?v=421abab779"></script>
+  <script src="lang-zh.js?v=421abab779"></script>
+  <script src="lang-hi.js?v=421abab779"></script>
+  <script src="lang-ar.js?v=421abab779"></script>
+  <script src="lang-fr.js?v=421abab779"></script>
+  <script src="lang-pt.js?v=421abab779"></script>
+  <script src="lang-ru.js?v=421abab779"></script>
+  <script src="strength-data.js?v=421abab779"></script>
+  <script src="logic.js?v=421abab779"></script>
+  <script src="app.js?v=421abab779"></script>
 </body>
 </html>
